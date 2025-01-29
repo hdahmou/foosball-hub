@@ -15,10 +15,10 @@ id_position_map = {
 }
 db_params = {
     "dbname": os.getenv("dbname"),
-    "user": os.getenv("user"),
-    "password": os.getenv("password"),
-    "host": os.getenv("host"),
-    "port": os.getenv("port")
+    "user": os.getenv("dbuser"),
+    "password": os.getenv("dbpassword"),
+    "host": os.getenv("dbhost"),
+    "port": os.getenv("dbport")
 }
 print("==================")
 print(db_params)
