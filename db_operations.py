@@ -20,9 +20,6 @@ db_params = {
     "host": os.getenv("dbhost"),
     "port": os.getenv("dbport")
 }
-print("==================")
-print(db_params)
-print("==================")
 
 def insert_game_and_actions(
     conn: psycopg2.extensions.connection,
