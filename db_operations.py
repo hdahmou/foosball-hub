@@ -87,10 +87,15 @@ def add_game_db(date, ids, actions):
     try:
         with psycopg2.connect(**db_params) as conn:
             game_id = insert_game_and_actions(conn, date, ids, actions)
-            return f"Successfully inserted game with ID: {game_id}"
-            
+            return {
+                "id": game_id,
+                "date": date,
+                "ids": ids,
+                "actions": actions
+            }
     except psycopg2.Error as e:
         return f"Database error: {e}"
+
 
 def add_player_db(name):
     try:
