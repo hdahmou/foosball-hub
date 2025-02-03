@@ -25,14 +25,14 @@ def insert_game_and_actions(
     conn: psycopg2.extensions.connection,
     game_date: datetime,
     player_ids: Tuple[int, int, int, int],
-    actions: List[Tuple[int, str, str]]
+    actions: List[Tuple[int, str]]
 ) -> int:
     action_type_query = """
         SELECT name, id FROM ActionType 
         WHERE name = ANY(%s);
     """
     
-    action_type_names = list(set(action[2] for action in actions))
+    action_type_names = list(set(action[1] for action in actions))
     
     try:
         with conn.cursor() as cur:
@@ -43,7 +43,7 @@ def insert_game_and_actions(
             if missing_types:
                 raise ValueError(f"Action types not found: {missing_types}")
             
-            times, positions, action_types = zip(*actions)
+            times, action_types = zip(*actions)
             action_type_ids = [action_type_map[act_type] for act_type in action_types]
             
             query = """
@@ -52,17 +52,15 @@ def insert_game_and_actions(
                     VALUES (%s, %s, %s, %s, %s)
                     RETURNING id
                 )
-                INSERT INTO Action (time, position, game_id, action_type_id)
+                INSERT INTO Action (time, game_id, action_type_id)
                 SELECT 
                     time_value,
-                    position_value,
                     (SELECT id FROM new_game),
                     action_type_id
                 FROM unnest(
                     ARRAY[%s]::integer[],
-                    ARRAY[%s]::varchar[],
                     ARRAY[%s]::integer[]
-                ) AS t(time_value, position_value, action_type_id)
+                ) AS t(time_value, action_type_id)
                 RETURNING game_id;
             """
             
@@ -70,7 +68,6 @@ def insert_game_and_actions(
                 game_date,
                 *player_ids,
                 list(times),
-                list(positions),
                 action_type_ids
             ))
             game_id = cur.fetchone()[0]
@@ -161,7 +158,7 @@ def get_actions_db(game_id):
             with conn.cursor() as cur:
                 query = """
                     SELECT 
-                        a.time, a.position, at.name
+                        a.time, at.name
                     FROM Action a
                     JOIN ActionType at ON a.action_type_id = at.id
                     WHERE a.game_id = %s;
@@ -171,8 +168,7 @@ def get_actions_db(game_id):
                 return [
                     {
                         "time": a[0],
-                        "position": a[1],
-                        "action_type": a[2]
+                        "action_type": a[1]
                     }
                     for a in actions
                 ]

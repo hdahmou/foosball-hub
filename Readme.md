@@ -15,14 +15,13 @@ uvicorn --port 5000 --host 127.0.0.1 main:app --reload
 ```
 [Secret Key][YYMMDDHHMMSS][ID1][ID2][ID3][ID4][Actions.........]
             |____________||____|____|____|___||________________|
-                12          2     2   2    2    3  1  1 (repeated)
-                digits         digits each      |  |  |
-                                                |  |  `- Action Type (A-Z)
-                                                |  `- Position (0-3: RB,RF,BB,BF)
+                12         2RB  2RF  2BB  2BF   1  2 (repeated)
+                digits         digits each      |  |
+                                                |  `- Action Type (A-Z)
                                                 `- Time (3 digits for seconds since game start)
 ```
 
-Example: `secretkey230415093000010203040012A0510C1002B1023A`
+Example: `secretkey23041509300001020304001AA051CC100BB102AA`
 
 # Available endpoints
 

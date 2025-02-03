@@ -1,12 +1,6 @@
 import re
 from datetime import datetime
 
-id_position_map = {
-    0: "RB",
-    1: "RF",
-    2: "BB",
-    3: "BF"
-}
 
 def parse_game_string(input_string, secret_key):
     # Ensure the input string starts with the secret key
@@ -17,7 +11,7 @@ def parse_game_string(input_string, secret_key):
     trimmed_input = input_string[len(secret_key):]
 
     # Regex pattern for validation
-    pattern = r"^(\d{12})(\d{2})(\d{2})(\d{2})(\d{2})((?:\d{3}\d{1}[A-Za-z])*)$"
+    pattern = r"^(\d{12})(\d{2})(\d{2})(\d{2})(\d{2})((?:\d{3}[A-Za-z]{2})*)$"
     match = re.match(pattern, trimmed_input)
 
     if not match:
@@ -33,15 +27,11 @@ def parse_game_string(input_string, secret_key):
         raise ValueError("Invalid format: Input does not match expected pattern")
 
     # Extract actions from substrings
-    substring_pattern = r"(\d{3})(\d{1})([A-Za-z])"
+    substring_pattern = r"(\d{3})([A-Za-z]{2})"
     actions = []
     
     for sub_match in re.findall(substring_pattern, substrings):
-        pos_index = int(sub_match[1])
-        if pos_index not in id_position_map:
-            raise ValueError("Invalid format: Input does not match expected pattern")
-        
-        actions.append((sub_match[0], id_position_map[pos_index], sub_match[2]))
+        actions.append((sub_match[0], sub_match[1]))
 
     return {
         "date": date_obj,

@@ -13,7 +13,7 @@ CREATE TABLE ActionType (
 -- Create Game table
 CREATE TABLE Game (
     id SERIAL PRIMARY KEY,
-    date TIMESTAMP NOT NULL,
+    date TIMESTAMP UNIQUE NOT NULL,
     RB INTEGER REFERENCES Player(id),
     RF INTEGER REFERENCES Player(id),
     BB INTEGER REFERENCES Player(id),
@@ -25,7 +25,6 @@ CREATE TABLE Action (
     id SERIAL PRIMARY KEY,
     time INTEGER NOT NULL,
     action_type_id INTEGER REFERENCES ActionType(id),
-    position VARCHAR(2) CHECK (position IN ('RB', 'RF', 'BB', 'BF')),
     game_id INTEGER REFERENCES Game(id),
     CONSTRAINT valid_time CHECK (time >= 0)
 );
