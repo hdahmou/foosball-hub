@@ -7,12 +7,6 @@ from dotenv import load_dotenv
 
 load_dotenv(dotenv_path=".env")
 
-id_position_map = {
-    0: "RB",
-    1: "RF",
-    2: "BB",
-    3: "BF"
-}
 db_params = {
     "dbname": os.getenv("dbname"),
     "user": os.getenv("dbuser"),
