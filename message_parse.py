@@ -1,40 +1,43 @@
-import re
+import base64
+import string
 from datetime import datetime
 
+from Cryptodome.Cipher import AES
+from Cryptodome.Util import Padding
 
-def parse_game_string(input_string, secret_key):
-    # Ensure the input string starts with the secret key
-    if not input_string.startswith(secret_key):
-        raise ValueError("Invalid input: Secret key mismatch")
+BASE64_CHARS = string.ascii_uppercase + string.ascii_lowercase + string.digits + "+/"
 
-    # Remove the secret key from the input string
-    trimmed_input = input_string[len(secret_key):]
-
-    # Regex pattern for validation
-    pattern = r"^(\d{12})(\d{2})(\d{2})(\d{2})(\d{2})((?:\d{3}[A-Za-z]{2})*)$"
-    match = re.match(pattern, trimmed_input)
-
-    if not match:
-        raise ValueError("Invalid format: Input does not match expected pattern")
-
-    # Extract date and IDs
-    date_str, id1, id2, id3, id4, substrings = match.groups()
-
-    # Convert date string to datetime object
-    try:
-        date_obj = datetime.strptime("20" + date_str, "%Y%m%d%H%M%S")
-    except ValueError:
-        raise ValueError("Invalid format: Input does not match expected pattern")
-
-    # Extract actions from substrings
-    substring_pattern = r"(\d{3})([A-Za-z]{2})"
-    actions = []
+def parse_game_string(b64_message):
+    def base64_value(s):
+        return sum(BASE64_CHARS.index(c) * (64 ** i) for i, c in enumerate(reversed(s)))
     
-    for sub_match in re.findall(substring_pattern, substrings):
-        actions.append((sub_match[0], sub_match[1]))
+    field_lengths = [("year", 2), ("month", 1), ("day", 1), ("hour", 1), ("minute", 1), ("seconds", 1), ("id1", 2), ("id2", 2), ("id3", 2), ("id4", 2), ("game_type", 2)]
+    index = 0
+    
+    parsed = {k: base64_value(b64_message[index : (index := index + v)]) for k, v in field_lengths}
+
+    game_actions = [{
+        "offset_time": base64_value(b64_message[i:i+2]), 
+        "action_type_id": base64_value(b64_message[i+2])
+        } for i in range(index, len(b64_message), 3)]
+    date_obj = datetime(parsed["year"], parsed["month"], parsed["day"], parsed["hour"], parsed["minute"], parsed["seconds"])
+    players_obj = {"rf": parsed["id1"], "rb": parsed["id2"], "bf": parsed["id3"], "bb": parsed["id4"]}
 
     return {
-        "date": date_obj,
-        "ids": [id1, id2, id3, id4],
-        "actions": actions
+        "game_type": parsed["game_type"],
+        "game_date": date_obj,
+        "game_players": players_obj,
+        "game_actions": game_actions
     }
+
+
+def decript_message(encripted_message, secret_key):
+    block_size = 16
+    cipher = AES.new(secret_key.encode('ascii'), AES.MODE_ECB)
+    try:
+        b64_encrypted_message = base64.b64decode(encripted_message, altchars='-_')
+        decrypted_message = Padding.unpad(cipher.decrypt(b64_encrypted_message), block_size, style='pkcs7')
+        b64_decrypted_message = decrypted_message.decode('ascii')
+    except (ValueError, UnicodeDecodeError) as e:
+        raise ValueError("Invalid base64 or padding", e)
+    return b64_decrypted_message

@@ -1,6 +1,6 @@
 import os
 from datetime import datetime
-from typing import List, Tuple
+from typing import List, Dict
 
 import psycopg2
 from dotenv import load_dotenv
@@ -15,79 +15,97 @@ db_params = {
     "port": os.getenv("dbport")
 }
 
-def insert_game_and_actions(
-    conn: psycopg2.extensions.connection,
-    game_date: datetime,
-    player_ids: Tuple[int, int, int, int],
-    actions: List[Tuple[int, str]]
-) -> int:
-    action_type_query = """
-        SELECT name, id FROM ActionType 
-        WHERE name = ANY(%s);
-    """
-    
-    action_type_names = list(set(action[1] for action in actions))
-    
-    try:
-        with conn.cursor() as cur:
-            cur.execute(action_type_query, (action_type_names,))
-            action_type_map = dict(cur.fetchall())
-            
-            missing_types = set(action_type_names) - set(action_type_map.keys())
-            if missing_types:
-                raise ValueError(f"Action types not found: {missing_types}")
-            
-            times, action_types = zip(*actions)
-            action_type_ids = [action_type_map[act_type] for act_type in action_types]
-            
-            query = """
-                WITH new_game AS (
-                    INSERT INTO Game (date, RB, RF, BB, BF)
-                    VALUES (%s, %s, %s, %s, %s)
-                    RETURNING id
-                )
-                INSERT INTO Action (time, game_id, action_type_id)
-                SELECT 
-                    time_value,
-                    (SELECT id FROM new_game),
-                    action_type_id
-                FROM unnest(
-                    ARRAY[%s]::integer[],
-                    ARRAY[%s]::integer[]
-                ) AS t(time_value, action_type_id)
-                RETURNING game_id;
-            """
-            
-            cur.execute(query, (
-                game_date,
-                *player_ids,
-                list(times),
-                action_type_ids
-            ))
-            game_id = cur.fetchone()[0]
-            conn.commit()
-            return game_id
-            
-    except psycopg2.Error as e:
-        conn.rollback()
-        raise e
-
-    
-
-def add_game_db(date, ids, actions):
+############################################
+# Game oprations
+############################################
+def add_game_db(game_type, game_date, game_players, game_actions):
     try:
         with psycopg2.connect(**db_params) as conn:
-            game_id = insert_game_and_actions(conn, date, ids, actions)
+            game_id = insert_game_and_actions(conn, game_type, game_date, game_players, game_actions)
             return {
-                "id": game_id,
-                "date": date,
-                "ids": ids,
-                "actions": actions
+                "id": game_id
+            } | {
+                "game_type": game_type,
+                "date": game_date,
+                "players": game_players,
+                "actions": game_actions
             }
     except psycopg2.Error as e:
         return f"Database error: {e}"
+    
 
+def insert_game_and_actions(
+    conn: psycopg2.extensions.connection,
+    game_type: int,
+    game_date: datetime,
+    game_players: Dict, # keys are "rf", "rb", "bf", "bb" and values are player ids
+    game_actions: List[Dict] # list of dicts, each containing offset_time and action_type_id
+) -> int:
+    try:
+        # Create a cursor
+        cursor = conn.cursor()
+        
+        # Insert the game record
+        cursor.execute(
+            """
+            INSERT INTO public.game (
+                start_time, 
+                fk_rb, 
+                fk_rf, 
+                fk_bb, 
+                fk_bf, 
+                fk_game_type
+            ) VALUES (%s, %s, %s, %s, %s, %s) 
+            RETURNING id
+            """,
+            (
+                game_date,
+                game_players["rb"],
+                game_players["rf"],
+                game_players["bb"],
+                game_players["bf"],
+                game_type
+            )
+        )
+        
+        # Get the inserted game's ID
+        game_id = cursor.fetchone()[0]
+        
+        # Insert all actions for this game
+        for action in game_actions:
+            cursor.execute(
+                """
+                INSERT INTO public.action (
+                    offset_time, 
+                    fk_action_type, 
+                    fk_game
+                ) VALUES (%s, %s, %s)
+                """,
+                (
+                    action["offset_time"],
+                    action["action_type_id"],
+                    game_id
+                )
+            )
+        
+        # Commit the transaction
+        conn.commit()
+        
+        return game_id
+    
+    except Exception as e:
+        # Roll back the transaction in case of error
+        conn.rollback()
+        raise e
+    
+    finally:
+        # Close the cursor
+        if 'cursor' in locals():
+            cursor.close()
 
+############################################
+# Player oprations
+############################################
 def add_player_db(name):
     try:
         with psycopg2.connect(**db_params) as conn:
@@ -100,7 +118,7 @@ def add_player_db(name):
     except psycopg2.Error as e:
         conn.rollback()
         raise e
-    
+
 
 def get_players_db():
     try:
@@ -109,63 +127,6 @@ def get_players_db():
                 cur.execute("SELECT id, name FROM Player;")
                 players = cur.fetchall()
                 return [{"id": p[0], "name": p[1]} for p in players]
-    except psycopg2.Error as e:
-        conn.rollback()
-        raise e
-    
-
-def get_games_db(player_id):
-    try:
-        with psycopg2.connect(**db_params) as conn:
-            with conn.cursor() as cur:
-                query = """
-                    SELECT 
-                        g.id, g.date, p1.name, p2.name, p3.name, p4.name
-                    FROM Game g
-                    JOIN Player p1 ON g.RB = p1.id
-                    JOIN Player p2 ON g.RF = p2.id
-                    JOIN Player p3 ON g.BB = p3.id
-                    JOIN Player p4 ON g.BF = p4.id
-                    WHERE g.RB = %s OR g.RF = %s OR g.BB = %s OR g.BF = %s;
-                """
-                cur.execute(query, (player_id, player_id, player_id, player_id))
-                games = cur.fetchall()
-                return [
-                    {
-                        "id": g[0],
-                        "date": g[1],
-                        "RB": g[2],
-                        "RF": g[3],
-                        "BB": g[4],
-                        "BF": g[5]
-                    }
-                    for g in games
-                ]
-    except psycopg2.Error as e:
-        conn.rollback()
-        raise e
-    
-
-def get_actions_db(game_id):
-    try:
-        with psycopg2.connect(**db_params) as conn:
-            with conn.cursor() as cur:
-                query = """
-                    SELECT 
-                        a.time, at.name
-                    FROM Action a
-                    JOIN ActionType at ON a.action_type_id = at.id
-                    WHERE a.game_id = %s;
-                """
-                cur.execute(query, (game_id,))
-                actions = cur.fetchall()
-                return [
-                    {
-                        "time": a[0],
-                        "action_type": a[1]
-                    }
-                    for a in actions
-                ]
     except psycopg2.Error as e:
         conn.rollback()
         raise e

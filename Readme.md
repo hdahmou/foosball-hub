@@ -13,24 +13,20 @@ uvicorn --port 5000 --host 127.0.0.1 main:app --reload
 
 # Message format
 ```
-[Secret Key][YYMMDDHHMMSS][ID1][ID2][ID3][ID4][Actions.........]
-            |____________||____|____|____|___||________________|
-                  12        RB   RF   BB   BF   1  2 (repeated)
-                digits       2 digits each      |  |
-                                                |  `- Action Type (A-Z)
-                                                `- Time (3 digits for seconds since game start)
+[YYMDHMS][ID1][ID2][ID3][ID4][TT][Actions........]
+|_______||____|____|____|___||__|________________|
+    8      RF   RB   BF  BB   2   2  1 (repeated)
+                2 each            |  |
+                                  |  `- Action Type
+                                  `- Time
 ```
-
-Example: `secretkey23041509300001020304001AA051CC100BB102AA`
+The message is codded on Base64
+Example: `fpDSKTEAvAiADAJAAAAAACEADEADEADEADEADEADEAEEAEEAEEAGB`
 
 # Available endpoints
 
 - GET `/` - Health check
-- GET `/v0/player/` - Get all players
-- GET `/v0/player/{name}` - Add a new player
-- GET `/v0/game/player/{player_id}` - Get games for a player
 - GET `/v0/game/add/{message}` - Add a new game
-- GET `/v0/game/actions/{game_id}` - Get actions for a game
 
 # Database schema
 ![batabase schema](./database_schema.JPG)
