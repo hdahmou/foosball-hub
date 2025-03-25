@@ -3,9 +3,7 @@ from typing import Dict, Any
 import psycopg2
 from pydantic import BaseModel
 import os
-from db_operations import (
-    add_game_db
-)
+from GameProcessor import GameProcessor
 from message_parse import parse_game_string, decript_message
 
 
@@ -36,9 +34,15 @@ async def add_game(message: str):
     """Add a new game from message string."""
     secret_key = os.getenv("app_client_secret_key")
     try:
+        # decrypt and decode the message
         b64_decripted_message = decript_message(encripted_message=message, secret_key=secret_key)
         parsed_game = parse_game_string(b64_message=b64_decripted_message)
-        return add_game_db(**parsed_game)
+        # add the raw game to the database
+        game_processor = GameProcessor()
+        game_id = game_processor.insert_raw_game(**parsed_game)
+        # get the processed game 
+        game_history, players_history = game_processor.process_game_history(game_id)
+        return {"game": game_history, "players": players_history}
     except psycopg2.Error as e:
         handle_db_error(e)
     except ValueError as e:
@@ -46,6 +50,8 @@ async def add_game(message: str):
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
+    finally:
+        game_processor.close_connection()
 
 ############################################
 # Main handling
