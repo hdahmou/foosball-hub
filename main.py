@@ -1,10 +1,13 @@
-from fastapi import FastAPI, HTTPException, status, APIRouter
-from typing import Dict, Any
-import psycopg2
-from pydantic import BaseModel
 import os
+from typing import Any, Dict
+
+import psycopg2
+from fastapi import APIRouter, FastAPI, HTTPException, status
+from pydantic import BaseModel
+
 from GameProcessor import GameProcessor
-from message_parse import parse_game_string, decript_message
+from parse_game_message import parse_game_string
+from game_timeline import game_timeline
 
 
 ############################################
@@ -35,14 +38,14 @@ async def add_game(message: str):
     secret_key = os.getenv("app_client_secret_key")
     try:
         # decrypt and decode the message
-        b64_decripted_message = decript_message(encripted_message=message, secret_key=secret_key)
-        parsed_game = parse_game_string(b64_message=b64_decripted_message)
+        parsed_game = parse_game_string(encrypted_message=message, secret_key=secret_key)
         # add the raw game to the database
         game_processor = GameProcessor()
-        game_id = game_processor.insert_raw_game(**parsed_game)
-        # get the processed game 
-        game_history, players_history = game_processor.process_game_history(game_id)
-        return {"game": game_history, "players": players_history}
+        game_id = game_processor.insert(**parsed_game)
+        formated_timeline = game_timeline(game_id=game_id)
+        if formated_timeline is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
+        return formated_timeline
     except psycopg2.Error as e:
         handle_db_error(e)
     except ValueError as e:
@@ -52,6 +55,14 @@ async def add_game(message: str):
         )
     finally:
         game_processor.close_connection()
+
+
+@game_router.get("/timeline/{game_id}", response_model=Dict[str, Any])
+async def get_game_timeline(game_id: int):
+    response = game_timeline(game_id=game_id)
+    if response is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
+    return response
 
 ############################################
 # Main handling
