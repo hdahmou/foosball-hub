@@ -9,7 +9,7 @@ from Cryptodome.Util import Padding
 
 
 BASE64_CHARS = string.ascii_uppercase + string.ascii_lowercase + string.digits + "-_"
-GAME_METADATA_LENGTH = [("year", 2), ("month", 1), ("day", 1), ("hour", 1), ("minute", 1), ("seconds", 1), ("id1", 2), ("id2", 2), ("id3", 2), ("id4", 2), ("game_type", 2)]
+GAME_METADATA_LENGTH = [("year", 2), ("month", 1), ("day", 1), ("hour", 1), ("minute", 1), ("seconds", 1), ("id1", 2), ("id2", 2), ("id3", 2), ("id4", 2), ("game_type", 1)]
 ID_ACTION_TYPE_MAP = json.load(open('id_action_type_map.json', encoding='utf-8-sig'))
 
 
