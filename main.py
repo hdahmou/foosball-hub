@@ -36,12 +36,15 @@ game_router = APIRouter(prefix="/v0/game", tags=["games"])
 async def add_game(message: str):
     """Add a new game from message string."""
     secret_key = os.getenv("app_client_secret_key")
+    game_processor = None
     try:
         # decrypt and decode the message
         parsed_game = parse_game_string(encrypted_message=message, secret_key=secret_key)
+
         # add the raw game to the database
         game_processor = GameProcessor()
         game_id = game_processor.insert(**parsed_game)
+        
         formated_timeline = game_timeline(game_id=game_id)
         if formated_timeline is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
@@ -54,7 +57,8 @@ async def add_game(message: str):
             detail=str(e)
         )
     finally:
-        game_processor.close_connection()
+        if game_processor is not None:
+            game_processor.close_connection()
 
 
 @game_router.get("/timeline/{game_id}", response_model=Dict[str, Any])
