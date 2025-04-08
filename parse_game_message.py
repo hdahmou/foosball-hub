@@ -88,12 +88,3 @@ def parse_game_string(encrypted_message, secret_key):
         "players_initial_position": players_initial_position,
         "game_actions": game_actions,
     }
-
-
-""" v = parse_game_string(
-    encrypted_message="Or5QmU9WYjgiEaI5hntB_w-Wld1nPllfUapAxShCmmd-ur-n7QkAea-dtmnMc1tA4Ae2-HPB8z6SBtxuX8O2r4XpVm_pIp0Z6qs1n5LKapCmZk2JfHEp3JdTvp38I6lR6diKFGNJUPkdwZ3ken2M5ZbQlzub0lpS5nzIPjB923TkwX1mfalhWH1U6m4UrCP1JeVSgme3DKWZi_TsyEwwHmPooYdYiP-qVByyw1ytr3k6pOA8918m0aVHlpUkSMzMF2NZAb6b0nc5WC_Z0K_lcCjXZ5tjqCtsVbrBg7BLLmEqbdeW3SQlU7524jhLs71p", 
-    secret_key="ThMulhollandBlue")
-pprint.pp(v)
-
-GameProcessor = GameProcessor()
-GameProcessor.insert(v["game_type"], v["game_date"], v["game_actions"], v["players_initial_position"]) """

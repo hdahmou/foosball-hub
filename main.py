@@ -5,7 +5,7 @@ import psycopg2
 from fastapi import APIRouter, FastAPI, HTTPException, status
 from pydantic import BaseModel
 
-from GameProcessor import GameProcessor
+from GameProcessor import GameProcessor, log_game_message
 from parse_game_message import parse_game_string
 from game_timeline import game_timeline
 
@@ -38,6 +38,8 @@ async def add_game(message: str):
     secret_key = os.getenv("app_client_secret_key")
     game_processor = None
     try:
+        # insert the game message into a history table
+        log_game_message(message=message)
         # decrypt and decode the message
         parsed_game = parse_game_string(encrypted_message=message, secret_key=secret_key)
 

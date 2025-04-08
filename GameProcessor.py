@@ -16,6 +16,20 @@ db_params = {
     "port": os.getenv("dbport")
 }
 
+
+def log_game_message(message: str) -> None:
+    """Log the game message into a history table."""
+    conn = psycopg2.connect(**db_params)
+    cursor = conn.cursor()
+    cursor.execute(
+        "INSERT INTO user_message_history (message) VALUES (%s)",
+        (message,)
+    )
+    conn.commit()
+    cursor.close()
+    conn.close()
+
+
 class GameProcessor:
     def __init__(self):
         self.conn = psycopg2.connect(**db_params)
