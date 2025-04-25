@@ -38,7 +38,7 @@ create table public.player_game (
     fk_game integer not null,
     fk_player integer not null,
     side public.side not null,
-    elo_score integer not null,
+    elo_score double precision not null,
     initial_position public.in_team_position not null,
     constraint player_game_position_pkey primary key (id),
     constraint player_game_position_fk_game_fkey foreign KEY (fk_game) references game (id) on update CASCADE,

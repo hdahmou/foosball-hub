@@ -46,7 +46,6 @@ def game_timeline(game_id: int):
     """, (game_id,))
     
     players = cursor.fetchall()
-    print(players)
     red_team = []
     blue_team = []
     # Organize players by team

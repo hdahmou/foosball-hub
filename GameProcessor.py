@@ -1,7 +1,7 @@
 import os
 from datetime import datetime
 from typing import Dict, List
-
+from compure_elo import compute_new_elo
 import psycopg2
 import psycopg2.extras
 from dotenv import load_dotenv
@@ -74,6 +74,21 @@ class GameProcessor:
                     (new_elo, player_game_id)
                 )
             self.conn.commit()
+        except Exception as e:
+            self.conn.rollback()
+            raise e
+        
+
+    def delete_game(self, game_id):
+        # get the date of the game
+        cursor = self.conn.cursor()
+        cursor.execute("SELECT start_time FROM game WHERE id = %s", (game_id,))
+        result = cursor.fetchone()
+        # delete game_id
+        try:
+            cursor.execute("DELETE FROM game WHERE id = %s", (game_id,))
+            self.conn.commit()
+            self.update_elo_scores(from_datetime=result[0])
         except Exception as e:
             self.conn.rollback()
             raise e
@@ -319,7 +334,7 @@ class GameProcessor:
                 
                 for player_id in team:
                     teammate_id = [p for p in team if p != player_id][0]
-                    new_elo = self._calculate_new_elo(
+                    new_elo = compute_new_elo(
                         player_elos[player_id],
                         player_elos[teammate_id],
                         player_elos[opponent_team[0]],
@@ -327,13 +342,14 @@ class GameProcessor:
                         score,
                         opponent_score
                     )
+                    new_elo = float(new_elo)
                     player_game_id = player_games[player_id]
                     updated_elo_scores[player_game_id] = new_elo
                     player_current_elo[player_id] = new_elo
         return updated_elo_scores
 
 
-    def _calculate_new_elo(self, player_elo, teammate_elo, opponent1_elo, opponent2_elo, team_score, opponent_score, k_factor=32):
+"""     def _calculate_new_elo(self, player_elo, teammate_elo, opponent1_elo, opponent2_elo, team_score, opponent_score, k_factor=32):
         # Calculate team ELO averages
         team_elo = (player_elo + teammate_elo) / 2
         opponent_elo = (opponent1_elo + opponent2_elo) / 2
@@ -348,4 +364,4 @@ class GameProcessor:
         elo_change = k_factor * (actual_result - expected_win_prob) * score_multiplier
         # Calculate and return new ELO
         new_elo = round(player_elo + elo_change)
-        return new_elo
+        return new_elo """

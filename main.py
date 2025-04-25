@@ -63,6 +63,19 @@ async def add_game(message: str):
             game_processor.close_connection()
 
 
+@game_router.get("/delete/{game_id}", response_model=Dict[str, Any])
+async def delete_game(game_id: int):
+    """Delete a game by ID."""
+    game_processor = GameProcessor()
+    try:
+        game_processor.delete_game(game_id=game_id)
+        return {"message": f"Game {game_id} deleted successfully"}
+    except psycopg2.Error as e:
+        handle_db_error(e)
+    finally:
+        game_processor.close_connection()
+
+
 @game_router.get("/timeline/{game_id}", response_model=Dict[str, Any])
 async def get_game_timeline(game_id: int):
     response = game_timeline(game_id=game_id)

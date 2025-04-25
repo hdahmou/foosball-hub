@@ -13,9 +13,9 @@ uvicorn --port 5000 --host 127.0.0.1 main:app --reload
 
 # Message format
 ```
-[YYMDHMS][ID1][ID2][ID3][ID4][TT][Actions........]
-|_______||____|____|____|___||__|________________|
-    8      RF   RB   BF  BB   2   2  1 (repeated)
+[YYMDHMS][ID1][ID2][ID3][ID4][T][Actions........]
+|_______||____|____|____|___||_|________________|
+    8      RF   RB   BF  BB   1   2  1 (repeated)
                 2 each            |  |
                                   |  `- Action Type
                                   `- Time
@@ -27,6 +27,7 @@ Example: `fpDSKTEAvAiADAJAAAAAACEADEADEADEADEADEADEAEEAEEAEEAGB`
 
 - GET `/` - Health check
 - GET `/v0/game/add/{message}` - Add a new game
+- GET `/v0/game/timeline/{id_game}` - Get timeline of game
 
 # Database schema
 ![batabase schema](./database_schema.JPG)
