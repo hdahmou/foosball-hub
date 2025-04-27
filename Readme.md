@@ -28,6 +28,8 @@ Example: `fpDSKTEAvAiADAJAAAAAACEADEADEADEADEADEADEAEEAEEAEEAGB`
 - GET `/` - Health check
 - GET `/v0/game/add/{message}` - Add a new game
 - GET `/v0/game/timeline/{id_game}` - Get timeline of game
+- GET `/v0/game/history` - Get summary of all games
+- GET `/v0/player` - Get list of players with their elo score
 
 # Database schema
 ![batabase schema](./database_schema.JPG)
