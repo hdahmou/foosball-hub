@@ -1,5 +1,5 @@
 import os
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 import psycopg2
 from fastapi import APIRouter, FastAPI, HTTPException, status
@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from GameProcessor import GameProcessor, log_game_message
 from PlayerHistory import PlayerHistory
 from parse_game_message import parse_game_string
-from game_timeline import game_timeline
+from game_timeline import game_timeline, get_all_games_summary
 
 
 ############################################
@@ -84,6 +84,13 @@ async def get_game_timeline(game_id: int):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
     return response
 
+
+@game_router.get("/history", response_model=List)
+async def get_all_games():
+    response = get_all_games_summary()
+    if response is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No games found")
+    return response
 ############################################
 # Player routes
 ############################################
