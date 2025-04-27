@@ -6,6 +6,7 @@ from fastapi import APIRouter, FastAPI, HTTPException, status
 from pydantic import BaseModel
 
 from GameProcessor import GameProcessor, log_game_message
+from PlayerHistory import PlayerHistory
 from parse_game_message import parse_game_string
 from game_timeline import game_timeline
 
@@ -84,6 +85,22 @@ async def get_game_timeline(game_id: int):
     return response
 
 ############################################
+# Player routes
+############################################
+player_router = APIRouter(prefix="/v0/player", tags=["players"])
+
+@player_router.get("/", response_model=Dict[int, Any])
+async def get_history_players():
+    player_history = PlayerHistory()
+    try:
+        elo_per_player = player_history.get_elo_per_player()
+        return elo_per_player
+    except psycopg2.Error as e:
+        handle_db_error(e)
+    finally:
+        player_history.close_connection()
+
+############################################
 # Main handling
 ############################################
 app = FastAPI(
@@ -93,6 +110,7 @@ app = FastAPI(
 )
 
 app.include_router(game_router)
+app.include_router(player_router)
 @app.get("/", status_code=status.HTTP_200_OK)
 async def health_check():
     """API health check endpoint."""
