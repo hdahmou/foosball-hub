@@ -4,6 +4,7 @@ from typing import Dict, List
 from compure_elo import compute_new_elo
 import psycopg2
 import psycopg2.extras
+from collections import Counter
 from dotenv import load_dotenv
 
 load_dotenv(dotenv_path=".env")
@@ -48,13 +49,15 @@ class GameProcessor:
             # Insert into player_game 
             player_game_ids = self.insert_player_game_entries(game_id=game_id, players_initial_position=players_initial_position)
             # Create actions compatible array
-            actions = self.clean_actions(
+            actions, in_team_position_time = self.get_game_timeline(
                 game_actions=game_actions,
                 player_game_ids=player_game_ids,
                 players_initial_position=players_initial_position
             )
             # Insert into action table
             self.insert_actions(actions=actions)
+            # Update player_game with the in_team_position_time
+            self.update_player_game_in_team_position_time(in_team_position_time=in_team_position_time)
             self.conn.commit()
         except Exception as e:
             self.conn.rollback()
@@ -167,7 +170,7 @@ class GameProcessor:
         raise ValueError(f"Action type '{action_name}' not found in the database")
     
 
-    def clean_actions(self, game_actions, player_game_ids, players_initial_position):
+    def get_game_timeline(self, game_actions, player_game_ids, players_initial_position):
         # Initialize player positions
         player_positions = {}
         for player in players_initial_position:
@@ -179,6 +182,11 @@ class GameProcessor:
             }
         
         processed_actions = []
+        in_team_position_time = {}
+
+        # Initialize in_team_position_time with player_game_ids as keys
+        for player_id, player_game_id in player_game_ids.items():
+            in_team_position_time[player_game_id] = []
         
         for action in game_actions:
             action_name = action["name"]
@@ -217,8 +225,13 @@ class GameProcessor:
                         "fk_player_game": position_info["player_game_id"]
                     })
                     break
+            
+            # Record positions for all players at this time point
+            for player_id, position_info in player_positions.items():
+                player_game_id = position_info["player_game_id"]
+                in_team_position_time[player_game_id].append(position_info["position"])
         
-        return processed_actions
+        return processed_actions, in_team_position_time
     
 
     def insert_actions(self, actions):
@@ -239,6 +252,23 @@ class GameProcessor:
             self.conn.rollback()
             raise e
         
+
+    def update_player_game_in_team_position_time(self, in_team_position_time):
+        cursor = self.conn.cursor()
+        try:
+            for player_game_id, positions in in_team_position_time.items():
+                total_positions = len(positions)
+                position_counter = Counter(positions)
+                attack_frequency = position_counter.get("attack", 0) / total_positions
+                defense_frequency = position_counter.get("defense", 0) / total_positions
+                cursor.execute(
+                    "UPDATE player_game SET time_in_attack = %s, time_in_defense = %s WHERE id = %s",
+                    (attack_frequency, defense_frequency, player_game_id)
+                )
+        except Exception as e:
+            self.conn.rollback()
+            raise e
+
 
     def _get_dirty_history(self, from_datetime):
         cursor = self.conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)

@@ -40,8 +40,10 @@ create table public.player_game (
     side public.side not null,
     elo_score double precision not null,
     initial_position public.in_team_position not null,
+    time_in_defense double precision not null default '-1'::double precision,
+    time_in_attack double precision not null default '-1'::double precision,
     constraint player_game_position_pkey primary key (id),
-    constraint player_game_position_fk_game_fkey foreign KEY (fk_game) references game (id) on update CASCADE,
+    constraint player_game_fk_game_fkey foreign KEY (fk_game) references game (id) on update CASCADE on delete CASCADE,
     constraint player_game_position_fk_player_fkey foreign KEY (fk_player) references player (id) on update CASCADE
 ) TABLESPACE pg_default;
 

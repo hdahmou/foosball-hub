@@ -38,7 +38,8 @@ def game_timeline(game_id: int):
             p.username,
             pg.initial_position,
             pg.elo_score,
-            pg.side
+            pg.side,
+            pg.time_in_attack
         FROM player_game pg
         JOIN player p ON pg.fk_player = p.id
         WHERE pg.fk_game = %s
@@ -55,6 +56,7 @@ def game_timeline(game_id: int):
             "username": player["username"],
             "initial_position": player["initial_position"],
             "elo_score": player["elo_score"],
+            "time_in_attack": player["time_in_attack"],
         }
         
         if player["side"] == "red":
