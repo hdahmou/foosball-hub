@@ -96,7 +96,7 @@ async def get_all_games():
 ############################################
 player_router = APIRouter(prefix="/v0/player", tags=["players"])
 
-@player_router.get("/", response_model=Dict[int, Any])
+@player_router.get("/", response_model=List)
 async def get_history_players():
     player_history = PlayerHistory()
     try:

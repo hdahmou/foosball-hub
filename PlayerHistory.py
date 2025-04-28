@@ -49,11 +49,12 @@ class PlayerHistory:
             ORDER BY elo_score DESC
         """
         cursor.execute(query)
-        elo_per_player = {}
+        elo_per_player = []
         for row in cursor.fetchall():
-            elo_per_player[row["player_id"]] = {
+            elo_per_player.append({
+                'player_id': row["player_id"],
                 'username': row['username'], 
                 'elo_score': row['elo_score']
-            }
+            })
         cursor.close()
         return elo_per_player
