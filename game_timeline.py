@@ -1,20 +1,11 @@
 import os
+from typing import Dict
 
 import psycopg2
 import psycopg2.extras
-from dotenv import load_dotenv
 
-load_dotenv(dotenv_path=".env")
 
-db_params = {
-    "dbname": os.getenv("dbname"),
-    "user": os.getenv("dbuser"),
-    "password": os.getenv("dbpassword"),
-    "host": os.getenv("dbhost"),
-    "port": os.getenv("dbport")
-}
-
-def game_timeline(game_id: int):
+def game_timeline(game_id: int, db_params:Dict):
     conn = psycopg2.connect(**db_params)
     cursor = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
     

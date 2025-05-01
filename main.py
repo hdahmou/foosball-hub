@@ -2,14 +2,26 @@ import os
 from typing import Any, Dict, List
 
 import psycopg2
-from fastapi import APIRouter, FastAPI, HTTPException, status
+from dotenv import load_dotenv
+from fastapi import APIRouter, FastAPI, HTTPException, Query, status
 from pydantic import BaseModel
 
-from GameProcessor import GameProcessor, log_game_message
-from PlayerHistory import PlayerHistory
-from parse_game_message import parse_game_string
 from game_timeline import game_timeline, get_all_games_summary
+from GameProcessor import GameProcessor, log_game_message
+from parse_game_message import parse_game_string
+from PlayerHistory import PlayerHistory
 
+############################################
+# Load environment variables
+#######################################
+load_dotenv(dotenv_path=".env")
+db_params = {
+    "dbname": os.getenv("dbname"),
+    "user": os.getenv("dbuser"),
+    "password": os.getenv("dbpassword"),
+    "host": os.getenv("dbhost"),
+    "port": os.getenv("dbport")
+}
 
 ############################################
 # Error handling
@@ -40,12 +52,12 @@ async def add_game(message: str):
     game_processor = None
     try:
         # insert the game message into a history table
-        log_game_message(message=message)
+        log_game_message(message=message, db_params=db_params)
         # decrypt and decode the message
         parsed_game = parse_game_string(encrypted_message=message, secret_key=secret_key)
 
         # add the raw game to the database
-        game_processor = GameProcessor()
+        game_processor = GameProcessor(db_params=db_params)
         game_id = game_processor.insert(**parsed_game)
         
         formated_timeline = game_timeline(game_id=game_id)
@@ -67,7 +79,7 @@ async def add_game(message: str):
 @game_router.get("/delete/{game_id}", response_model=Dict[str, Any])
 async def delete_game(game_id: int):
     """Delete a game by ID."""
-    game_processor = GameProcessor()
+    game_processor = GameProcessor(db_params=db_params)
     try:
         game_processor.delete_game(game_id=game_id)
         return {"message": f"Game {game_id} deleted successfully"}
@@ -79,7 +91,7 @@ async def delete_game(game_id: int):
 
 @game_router.get("/timeline/{game_id}", response_model=Dict[str, Any])
 async def get_game_timeline(game_id: int):
-    response = game_timeline(game_id=game_id)
+    response = game_timeline(game_id=game_id, db_params=db_params)
     if response is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
     return response
@@ -97,11 +109,14 @@ async def get_all_games():
 player_router = APIRouter(prefix="/v0/player", tags=["players"])
 
 @player_router.get("/", response_model=List)
-async def get_history_players():
-    player_history = PlayerHistory()
+async def get_history_players(competitive: bool = Query(False, description="Filter for competitive players only")):
+    player_history = PlayerHistory(db_params=db_params)
     try:
-        elo_per_player = player_history.get_elo_per_player()
-        return elo_per_player
+        if competitive:
+            players_list = player_history.get_players_elo()
+        else:
+            players_list = player_history.get_players()
+        return players_list
     except psycopg2.Error as e:
         handle_db_error(e)
     finally:

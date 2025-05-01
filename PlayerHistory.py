@@ -1,24 +1,11 @@
 import os
-from datetime import datetime
 from typing import Dict, List
-from compure_elo import compute_new_elo
+
 import psycopg2
 import psycopg2.extras
-from dotenv import load_dotenv
-
-load_dotenv(dotenv_path=".env")
-
-db_params = {
-    "dbname": os.getenv("dbname"),
-    "user": os.getenv("dbuser"),
-    "password": os.getenv("dbpassword"),
-    "host": os.getenv("dbhost"),
-    "port": os.getenv("dbport")
-}
-
 
 class PlayerHistory:
-    def __init__(self):
+    def __init__(self, db_params):
         self.conn = psycopg2.connect(**db_params)
         self.conn.autocommit = False
     
@@ -27,7 +14,16 @@ class PlayerHistory:
         self.conn.close()
 
 
-    def get_elo_per_player(self):
+    def get_players(self) -> List[Dict]:
+        cursor = self.conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        query = "SELECT id, username FROM player WHERE is_active = true AND is_competitive = true ORDER BY username ASC" 
+        cursor.execute(query)
+        players = cursor.fetchall()
+        cursor.close()
+        return players
+
+
+    def get_players_elo(self) -> List[Dict]:
         # for each player get the last elo score per time
         cursor = self.conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
         query = """
@@ -46,7 +42,8 @@ class PlayerHistory:
                 COALESCE(lg.elo_score, 1000) as elo_score
             FROM player p
             LEFT JOIN latest_games lg ON p.id = lg.fk_player AND lg.rn = 1
-            ORDER BY elo_score DESC
+            WHERE p.is_active = true and p.is_competitive = true
+            ORDER BY elo_score DESC, p.username ASC
         """
         cursor.execute(query)
         elo_per_player = []

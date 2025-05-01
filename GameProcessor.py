@@ -5,20 +5,9 @@ from compure_elo import compute_new_elo
 import psycopg2
 import psycopg2.extras
 from collections import Counter
-from dotenv import load_dotenv
-
-load_dotenv(dotenv_path=".env")
-
-db_params = {
-    "dbname": os.getenv("dbname"),
-    "user": os.getenv("dbuser"),
-    "password": os.getenv("dbpassword"),
-    "host": os.getenv("dbhost"),
-    "port": os.getenv("dbport")
-}
 
 
-def log_game_message(message: str) -> None:
+def log_game_message(message: str, db_params:Dict) -> None:
     """Log the game message into a history table."""
     conn = psycopg2.connect(**db_params)
     cursor = conn.cursor()
@@ -32,7 +21,7 @@ def log_game_message(message: str) -> None:
 
 
 class GameProcessor:
-    def __init__(self):
+    def __init__(self, db_params: Dict):
         self.conn = psycopg2.connect(**db_params)
         self.conn.autocommit = False
         self.action_types = self._load_action_types()
@@ -377,21 +366,3 @@ class GameProcessor:
                     updated_elo_scores[player_game_id] = new_elo
                     player_current_elo[player_id] = new_elo
         return updated_elo_scores
-
-
-"""     def _calculate_new_elo(self, player_elo, teammate_elo, opponent1_elo, opponent2_elo, team_score, opponent_score, k_factor=32):
-        # Calculate team ELO averages
-        team_elo = (player_elo + teammate_elo) / 2
-        opponent_elo = (opponent1_elo + opponent2_elo) / 2
-        # Calculate expected win probability using standard ELO formula
-        expected_win_prob = 1 / (1 + 10**((opponent_elo - team_elo) / 400))
-        # Determine actual result (1 for win, 0 for loss)
-        actual_result = 1.0 if team_score > opponent_score else 0.0
-        # Calculate score difference multiplier
-        score_diff = abs(team_score - opponent_score)
-        score_multiplier = 1.0 + (score_diff / 10.0)
-        # Calculate ELO change
-        elo_change = k_factor * (actual_result - expected_win_prob) * score_multiplier
-        # Calculate and return new ELO
-        new_elo = round(player_elo + elo_change)
-        return new_elo """
