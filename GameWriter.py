@@ -8,19 +8,43 @@ import psycopg2.extras
 from compute_elo import compute_new_elo
 
 
-def log_game_message(message: str, db_params: Dict[str, Any]) -> None:
+def log_game_message(message: str, db_params: Dict[str, Any]) -> int:
     """
-    Log a game message into the history table.
+    Log a game message into the history table and return the inserted row's ID.
     
     Args:
         message: The message to log
+        db_params: Database connection parameters
+    Returns:
+        The ID of the inserted row
+    """
+    conn = psycopg2.connect(**db_params)
+    cursor = conn.cursor()
+    cursor.execute(
+        "INSERT INTO user_message_history (message) VALUES (%s) RETURNING id",
+        (message,)
+    )
+    row_id = cursor.fetchone()[0]
+    conn.commit()
+    cursor.close()
+    conn.close()
+    return row_id
+
+
+def update_game_message(message_id: int, game_id: str, db_params: Dict[str, Any]) -> None:
+    """
+    Update a game message in the history table.
+    
+    Args:
+        message_id: The ID of the message to update
+        game_id: The Id of the assiociated game
         db_params: Database connection parameters
     """
     conn = psycopg2.connect(**db_params)
     cursor = conn.cursor()
     cursor.execute(
-        "INSERT INTO user_message_history (message) VALUES (%s)",
-        (message,)
+        "UPDATE user_message_history SET game_id = %s WHERE id = %s",
+        (game_id, message_id)
     )
     conn.commit()
     cursor.close()

@@ -7,7 +7,7 @@ from fastapi import APIRouter, FastAPI, HTTPException, Query, status
 from pydantic import BaseModel
 
 import GameReader
-from GameWriter import GameWriter, log_game_message
+from GameWriter import GameWriter, log_game_message, update_game_message
 from parse_game_message import parse_game_string
 from PlayerHistory import PlayerHistory
 
@@ -52,15 +52,15 @@ async def add_game(message: str):
     game_processor, game_reader = None, None
     try:
         # insert the game message into a history table
-        log_game_message(message=message, db_params=db_params)
+        message_id = log_game_message(message=message, db_params=db_params)
         # decrypt and decode the message
         parsed_game = parse_game_string(encrypted_message=message, secret_key=secret_key)
-
         # add the raw game to the database
         game_processor = GameWriter(db_params=db_params)
         game_reader = GameReader.GameReader(db_params=db_params)
         game_id = game_processor.insert(**parsed_game)
-        
+        update_game_message(message_id=message_id, game_id=game_id, db_params=db_params)
+        # get a summary to return
         game_reader = GameReader.GameReader(db_params=db_params)
         formated_timeline = game_reader.get_game_summary(game_id=game_id)
         if formated_timeline is None:
