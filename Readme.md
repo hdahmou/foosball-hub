@@ -1,13 +1,9 @@
-# To install dependencies (and run the server)
-```
+# To install dependencies (and start the server)
+```shell
 py -m venv .venv 
-
 .venv\Scripts\activate
-
 pip install -r requirements.txt
-
 # add the environment variables
-
 uvicorn --port 5000 --host 127.0.0.1 main:app --reload
 ```
 
@@ -23,14 +19,65 @@ uvicorn --port 5000 --host 127.0.0.1 main:app --reload
 The message is codded on Base64
 Example: `fpDSKTEAvAiADAJAAAAAACEADEADEADEADEADEADEAEEAEEAEEAGB`
 
-# Available endpoints
+# Available Endpoints
 
-- GET `/` - Health check
-- GET `/v0/game/add/{message}` - Add a new game
-- GET `/v0/game/timeline/{id_game}` - Get timeline of game
-- GET `/v0/game/summary/{id_game}` - Get summary of game
-- GET `/v0/game/history` - Get summary of all games
-- GET `/v0/player?competitive=[False|True]` - Get list of active players, if competitive flag is set to True get only the competitive ones with their elo score, the lists are ordered by elo, then by name
+## Game Endpoints
+
+- **GET** `/v0/game/add/{message}`  
+  Add a new game from an encoded message string.
+
+- **GET** `/v0/game/delete/{game_id}`  
+  Delete a game by its ID.
+
+- **GET** `/v0/game/timeline/{game_id}`  
+  Get a detailed timeline of a game by its ID.
+
+- **GET** `/v0/game/summary/{game_id}`  
+  Get a summary of a game by its ID.
+
+- **GET** `/v0/game/history`  
+  Get summaries of all games.
+
+## Player Endpoints
+
+- **GET** `/v0/player?competitive=[False|True]`  
+  Get a list of active players. If `competitive=True`, returns only competitive players with their ELO scores.
+
+- **POST** `/v0/player/login`  
+  Log in a player.  
+  **Body:**  
+  ```json
+  {
+    "username": "string",
+    "password": "string"
+  }
+  ```
+
+- **PUT** `/v0/player/update_password`  
+  Update a player's password.  
+  **Body:**  
+  ```json
+  {
+    "id": int,
+    "current_password": "string",
+    "new_password": "string"
+  }
+  ```
+
+- **PUT** `/v0/player/update_competitive`  
+  Update a player's competitive status.  
+  **Body:**  
+  ```json
+  {
+    "id": int,
+    "is_competitive": true
+  }
+  ```
+
+## Health Check
+
+- **GET** `/`  
+  API health check endpoint.
 
 # Database schema
-![batabase schema](./database_schema.JPG)
+![batabase schema](./db/database_schema.JPG)

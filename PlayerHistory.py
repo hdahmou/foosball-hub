@@ -78,3 +78,29 @@ class PlayerHistory:
             response = {"error": "User not found"}
         cursor.close()
         return response
+    
+
+    def update_password(self, id, current_password, new_password):
+        cursor = self._get_cursor()
+        cursor.execute("SELECT password_hash FROM player WHERE id = %s", (id,))
+        result = cursor.fetchone()
+
+        if result:
+            if bcrypt.checkpw(current_password.encode('utf-8'), result["password_hash"].encode('utf-8')):
+                new_password_hash = bcrypt.hashpw(new_password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+                cursor.execute("UPDATE player SET password_hash = %s WHERE id = %s", (new_password_hash, id))
+                self.conn.commit()
+                response = {"message": "Password updated successfully"}
+            else:
+                response = {"error": "Incorrect current password"}
+        else:
+            response = {"error": "User not found"}
+        cursor.close()
+        return response
+    
+    def update_competitive_status(self, id, is_competitive):
+        cursor = self._get_cursor()
+        cursor.execute("UPDATE player SET is_competitive = %s WHERE id = %s", (is_competitive, id))
+        self.conn.commit()
+        cursor.close()
+        return {"message": "Competitive status updated successfully"}

@@ -140,6 +140,19 @@ async def get_all_games():
 ############################################
 # Player routes
 ############################################
+class UserLogin(BaseModel):
+    username: str
+    password: str
+
+class PasswordUpdate(BaseModel):
+    id: int
+    current_password: str
+    new_password: str
+
+class CompetitiveStatusUpdate(BaseModel):
+    id: int
+    is_competitive: bool
+
 player_router = APIRouter(prefix="/v0/player", tags=["players"])
 
 @player_router.get("/", response_model=List)
@@ -156,9 +169,7 @@ async def get_history_players(competitive: bool = Query(False, description="Filt
     finally:
         player_history.close_connection()
 
-class UserLogin(BaseModel):
-    username: str
-    password: str
+
 @player_router.post("/login", response_model=Dict)
 async def login(login_data: UserLogin):
     player_history = PlayerHistory(db_params=db_params)
@@ -166,6 +177,41 @@ async def login(login_data: UserLogin):
         result = player_history.check_user_password(username=login_data.username, password=login_data.password)
         if "error" in result:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=result["error"])
+        return result
+    except psycopg2.Error as e:
+        handle_db_error(e)
+    finally:
+        player_history.close_connection()
+
+
+@player_router.put("/update_password", response_model=Dict)
+async def update_password(data: PasswordUpdate):
+    player_history = PlayerHistory(db_params=db_params)
+    try:
+        result = player_history.update_password(
+            id=data.id,
+            current_password=data.current_password,
+            new_password=data.new_password
+        )
+        if "error" in result:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=result["error"])
+        return result
+    except psycopg2.Error as e:
+        handle_db_error(e)
+    finally:
+        player_history.close_connection()
+
+
+@player_router.put("/update_competitive", response_model=Dict)
+async def update_competitive(data: CompetitiveStatusUpdate):
+    player_history = PlayerHistory(db_params=db_params)
+    try:
+        result = player_history.update_competitive_status(
+            id=data.id,
+            is_competitive=data.is_competitive
+        )
+        if "error" in result:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=result["error"])
         return result
     except psycopg2.Error as e:
         handle_db_error(e)
