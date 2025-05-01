@@ -1,8 +1,9 @@
-import os
 from typing import Dict, List
 
+import bcrypt
 import psycopg2
 import psycopg2.extras
+
 
 class PlayerHistory:
     def __init__(self, db_params):
@@ -13,9 +14,13 @@ class PlayerHistory:
     def close_connection(self):
         self.conn.close()
 
+    
+    def _get_cursor(self):
+        return self.conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+
 
     def get_players(self) -> List[Dict]:
-        cursor = self.conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        cursor = self._get_cursor()
         query = "SELECT id, username FROM player WHERE is_active = true AND is_competitive = true ORDER BY username ASC" 
         cursor.execute(query)
         players = cursor.fetchall()
@@ -25,7 +30,7 @@ class PlayerHistory:
 
     def get_players_elo(self) -> List[Dict]:
         # for each player get the last elo score per time
-        cursor = self.conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        cursor = self._get_cursor()
         query = """
             WITH latest_games AS (
                 SELECT 
@@ -55,3 +60,21 @@ class PlayerHistory:
             })
         cursor.close()
         return elo_per_player
+
+
+    def check_user_password(self, username, password):
+        cursor = self._get_cursor()
+        cursor.execute("SELECT id, password_hash FROM player WHERE LOWER(username) = %s AND is_active = True", (username.lower(),))
+        result = cursor.fetchone()
+        
+        if result:
+            if bcrypt.checkpw(password.encode('utf-8'), result["password_hash"].encode('utf-8')):
+                cursor.execute("SELECT id, username, is_competitive FROM player WHERE id = %s", (result["id"],))
+                result = cursor.fetchone()
+                response = {"id": result["id"], "username": result["username"], "is_competitive": result["is_competitive"]}
+            else:
+                response = {"error": "Incorrect password"}
+        else:
+            response = {"error": "User not found"}
+        cursor.close()
+        return response

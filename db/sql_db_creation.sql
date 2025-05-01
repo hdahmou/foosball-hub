@@ -28,6 +28,7 @@ create table public.player (
     username character varying(255) not null,
     is_competitive boolean not null default true,
     is_active boolean not null default true,
+    password_hash text not null,
     constraint player_pkey primary key (id),
     constraint player_id_key unique (id),
     constraint player_name_key unique (username)

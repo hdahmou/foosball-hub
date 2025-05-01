@@ -156,6 +156,21 @@ async def get_history_players(competitive: bool = Query(False, description="Filt
     finally:
         player_history.close_connection()
 
+class UserLogin(BaseModel):
+    username: str
+    password: str
+@player_router.post("/login", response_model=Dict)
+async def login(login_data: UserLogin):
+    player_history = PlayerHistory(db_params=db_params)
+    try:
+        result = player_history.check_user_password(username=login_data.username, password=login_data.password)
+        if "error" in result:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=result["error"])
+        return result
+    except psycopg2.Error as e:
+        handle_db_error(e)
+    finally:
+        player_history.close_connection()
 ############################################
 # Main handling
 ############################################
