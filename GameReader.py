@@ -120,30 +120,53 @@ class GameReader:
         return cursor.fetchall()
 
 
-    def _get_player_action_frequencies(self, player_game_id: int) -> Dict[str, int]:
+    def _get_player_action_frequencies(self, player_game_id: int) -> Dict[str, Dict[str, int]]:
         """
-        Get the frequency of each action type for a player in a game.
+        Get the frequency of each action type for a player in a game, broken down by position.
         
         Args:
             player_game_id: The ID of the player-game relationship
             
         Returns:
-            Dictionary mapping action types to their frequencies
+            Dictionary mapping action types to position frequencies: 
+            {action_type: {"attack": count, "defense": count, "total": count}}
         """
         cursor = self._get_cursor()
         cursor.execute("""
             SELECT 
                 at.name as action_type,
+                a.position,
                 COUNT(*) as count
             FROM action a
             JOIN action_type at ON a.fk_action_type = at.id
             WHERE a.fk_player_game = %s
             AND at.name != 'swap_players'
-            GROUP BY at.name
+            GROUP BY at.name, a.position
         """, (player_game_id,))
         
         actions = cursor.fetchall()
-        return {action["action_type"]: action["count"] for action in actions}
+        
+        # Initialize the result dictionary
+        result = {}
+        
+        # Process each action and position combination
+        for action in actions:
+            action_type = action["action_type"]
+            position = action["position"]
+            count = action["count"]
+            
+            # Initialize the action type entry if it doesn't exist
+            if action_type not in result:
+                result[action_type] = {
+                    "attack": 0,
+                    "defense": 0
+                }
+            
+            # Update the counts
+            if position:
+                result[action_type][position] = count
+        
+        return result
 
 
     def _organize_players_by_team(self, players: List[Dict[str, Any]], include_action_frequencies: bool = False) -> Dict[str, List[Dict[str, Any]]]:
