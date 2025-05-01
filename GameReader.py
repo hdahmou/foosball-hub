@@ -1,7 +1,8 @@
-from typing import Dict, List, Optional, Any
+from typing import Any, Dict, List, Optional
 
 import psycopg2
 import psycopg2.extras
+from psycopg2.pool import SimpleConnectionPool
 
 
 class GameReader:
@@ -10,19 +11,22 @@ class GameReader:
     Provides methods to retrieve game information, timelines, and summaries.
     """
     
-    def __init__(self, db_params: Dict[str, Any]):
+    def __init__(self, db_pool: SimpleConnectionPool):
         """
         Initialize the GameReader with database connection parameters.
         
         Args:
             db_params: Dictionary containing PostgreSQL connection parameters
         """
-        self.conn = psycopg2.connect(**db_params)
+        self.conn = db_pool.getconn()
+        self.db_pool = db_pool
 
 
-    def close_connection(self) -> None:
-        """Close the database connection."""
-        self.conn.close()
+    def close_connection(self):
+        """
+        Close the database connection.
+        """
+        self.db_pool.putconn(self.conn)
 
 
     def _get_cursor(self):
@@ -256,13 +260,12 @@ class GameReader:
             Dictionary with game summary information or None if game doesn't exist
         """
         game_info = self._get_game_basic_info(game_id)
-        if not game_info:
-            return None
+        if not game_info: return None
         
         players = self._get_players_by_game(game_id)
         teams = self._organize_players_by_team(players, include_action_frequencies=True)
         
-                    # Format the game summary
+        # Format the game summary
         return {
             "game_id": game_info["id"],
             "date": game_info["start_time"],

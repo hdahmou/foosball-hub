@@ -3,18 +3,23 @@ from typing import Dict, List
 import bcrypt
 import psycopg2
 import psycopg2.extras
+from psycopg2.pool import SimpleConnectionPool
 
 
 class PlayerHistory:
-    def __init__(self, db_params):
-        self.conn = psycopg2.connect(**db_params)
+    def __init__(self, db_pool: SimpleConnectionPool):
+        self.conn = db_pool.getconn()
+        self.db_pool = db_pool
         self.conn.autocommit = False
-    
+
 
     def close_connection(self):
-        self.conn.close()
+        """
+        Close the database connection.
+        """
+        self.db_pool.putconn(self.conn)
 
-    
+
     def _get_cursor(self):
         return self.conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
 
@@ -78,7 +83,7 @@ class PlayerHistory:
             response = {"error": "User not found"}
         cursor.close()
         return response
-    
+
 
     def update_password(self, id, current_password, new_password):
         cursor = self._get_cursor()
@@ -97,7 +102,8 @@ class PlayerHistory:
             response = {"error": "User not found"}
         cursor.close()
         return response
-    
+
+
     def update_competitive_status(self, id, is_competitive):
         cursor = self._get_cursor()
         cursor.execute("UPDATE player SET is_competitive = %s WHERE id = %s", (is_competitive, id))

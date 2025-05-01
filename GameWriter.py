@@ -1,24 +1,26 @@
 import os
-from datetime import datetime
-from typing import Dict, List, Optional, Any, Tuple
 from collections import Counter
+from datetime import datetime
+from typing import Any, Dict, List, Tuple
 
 import psycopg2
 import psycopg2.extras
+from psycopg2.pool import SimpleConnectionPool
+
 from compute_elo import compute_new_elo
 
 
-def log_game_message(message: str, db_params: Dict[str, Any]) -> int:
+def log_game_message(message: str, db_pool) -> int:
     """
     Log a game message into the history table and return the inserted row's ID.
     
     Args:
         message: The message to log
-        db_params: Database connection parameters
+        conn: Database connection object
     Returns:
         The ID of the inserted row
     """
-    conn = psycopg2.connect(**db_params)
+    conn = db_pool.getconn()
     cursor = conn.cursor()
     cursor.execute(
         "INSERT INTO user_message_history (message) VALUES (%s) RETURNING id",
@@ -27,20 +29,20 @@ def log_game_message(message: str, db_params: Dict[str, Any]) -> int:
     row_id = cursor.fetchone()[0]
     conn.commit()
     cursor.close()
-    conn.close()
+    db_pool.putconn(conn)
     return row_id
 
 
-def update_game_message(message_id: int, game_id: str, db_params: Dict[str, Any]) -> None:
+def update_game_message(message_id: int, game_id: str, db_pool) -> None:
     """
     Update a game message in the history table.
     
     Args:
         message_id: The ID of the message to update
         game_id: The Id of the assiociated game
-        db_params: Database connection parameters
+        conn: Database connection object
     """
-    conn = psycopg2.connect(**db_params)
+    conn = db_pool.getconn()
     cursor = conn.cursor()
     cursor.execute(
         "UPDATE user_message_history SET game_id = %s WHERE id = %s",
@@ -48,7 +50,7 @@ def update_game_message(message_id: int, game_id: str, db_params: Dict[str, Any]
     )
     conn.commit()
     cursor.close()
-    conn.close()
+    db_pool.putconn(conn)
 
 
 class GameWriter:
@@ -57,21 +59,24 @@ class GameWriter:
     Provides methods to insert, update, and delete game information.
     """
     
-    def __init__(self, db_params: Dict[str, Any]):
+    def __init__(self, db_pool: SimpleConnectionPool):
         """
         Initialize the GameWriter with database connection parameters.
         
         Args:
-            db_params: Dictionary containing PostgreSQL connection parameters
+            db_pool: A connection pool for PostgreSQL database connections
         """
-        self.conn = psycopg2.connect(**db_params)
+        self.conn = db_pool.getconn()
+        self.db_pool = db_pool
         self.conn.autocommit = False
         self.action_types = self._load_action_types()
 
 
-    def close_connection(self) -> None:
-        """Close the database connection."""
-        self.conn.close()
+    def close_connection(self):
+        """
+        Close the database connection.
+        """
+        self.db_pool.putconn(self.conn)
 
 
     def insert(self, game_type: str, game_date: datetime, game_actions: List[Dict[str, Any]], players_initial_position: List[Dict[str, Any]]) -> int:
@@ -242,7 +247,7 @@ class GameWriter:
             Dictionary mapping player IDs to player_game IDs
         """
         player_game_ids = {}
-        cursor = self.conn.cursor()
+        cursor = self._get_cursor()
         try:
             for player_info in players_initial_position:
                 player_id = player_info["id"]
@@ -251,7 +256,7 @@ class GameWriter:
                     "VALUES (%s, %s, %s, %s, %s) RETURNING id",
                     (game_id, player_id, player_info["side"], -1, player_info["position"])
                 )
-                player_game_id = cursor.fetchone()[0]
+                player_game_id = cursor.fetchone()["id"]
                 player_game_ids[player_id] = player_game_id
             return player_game_ids
         except Exception as e:
@@ -272,7 +277,7 @@ class GameWriter:
         Raises:
             ValueError: If the action type is not found
         """
-        cursor = self.conn.cursor()
+        cursor = self._get_cursor()
         cursor.execute("SELECT id FROM action_type WHERE name = %s", (action_name,))
         result = cursor.fetchone()
         if result:
@@ -362,7 +367,7 @@ class GameWriter:
         Args:
             actions: List of processed actions to insert
         """
-        cursor = self.conn.cursor()
+        cursor = self._get_cursor()
         try:
             for action in actions:
                 cursor.execute(
@@ -387,7 +392,7 @@ class GameWriter:
         Args:
             in_team_position_time: Dictionary mapping player_game IDs to lists of positions
         """
-        cursor = self.conn.cursor()
+        cursor = self._get_cursor()
         try:
             for player_game_id, positions in in_team_position_time.items():
                 total_positions = len(positions)
@@ -412,8 +417,8 @@ class GameWriter:
         """
         dirty_history = self._get_dirty_history(from_datetime)
         updated_elo_scores = self._get_updated_elo_scores(dirty_history, from_datetime)
+        cursor = self._get_cursor()
         try:
-            cursor = self.conn.cursor()
             for player_game_id, new_elo in updated_elo_scores.items():
                 cursor.execute(
                     "UPDATE player_game SET elo_score = %s WHERE id = %s",
@@ -494,9 +499,9 @@ class GameWriter:
         Returns:
             The player's latest ELO score or 1000 if no previous score exists
         """
-        cursor = self.conn.cursor()
+        cursor = self._get_cursor()
         cursor.execute("""
-            SELECT pg.elo_score
+            SELECT pg.elo_score as latest_elo
             FROM player_game pg
             JOIN game g ON pg.fk_game = g.id
             WHERE pg.fk_player = %s AND g.start_time < %s
@@ -505,7 +510,7 @@ class GameWriter:
         """, (player_id, from_datetime))
         
         result = cursor.fetchone()
-        return result[0] if result else 1000
+        return result["latest_elo"] if result else 1000
 
 
     def _get_updated_elo_scores(self, dirty_history: Dict[int, Dict[str, Any]], from_datetime: datetime) -> Dict[int, float]:

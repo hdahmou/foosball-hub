@@ -4,9 +4,10 @@ from typing import Any, Dict, List
 import psycopg2
 from dotenv import load_dotenv
 from fastapi import APIRouter, FastAPI, HTTPException, Query, status
+from psycopg2.pool import SimpleConnectionPool
 from pydantic import BaseModel
 
-import GameReader
+from GameReader import GameReader
 from GameWriter import GameWriter, log_game_message, update_game_message
 from parse_game_message import parse_game_string
 from PlayerHistory import PlayerHistory
@@ -22,6 +23,7 @@ db_params = {
     "host": os.getenv("dbhost"),
     "port": os.getenv("dbport")
 }
+db_pool = None
 
 ############################################
 # Error handling
@@ -49,19 +51,18 @@ game_router = APIRouter(prefix="/v0/game", tags=["games"])
 async def add_game(message: str):
     """Add a new game from message string."""
     secret_key = os.getenv("app_client_secret_key")
-    game_processor, game_reader = None, None
+    game_processor = GameWriter(db_pool=db_pool)
+    game_reader = GameReader(db_pool=db_pool)
     try:
         # insert the game message into a history table
-        message_id = log_game_message(message=message, db_params=db_params)
+        message_id = log_game_message(message=message, db_pool=db_pool)
         # decrypt and decode the message
         parsed_game = parse_game_string(encrypted_message=message, secret_key=secret_key)
         # add the raw game to the database
-        game_processor = GameWriter(db_params=db_params)
-        game_reader = GameReader.GameReader(db_params=db_params)
         game_id = game_processor.insert(**parsed_game)
-        update_game_message(message_id=message_id, game_id=game_id, db_params=db_params)
+        update_game_message(message_id=message_id, game_id=game_id, db_pool=db_pool)
         # get a summary to return
-        game_reader = GameReader.GameReader(db_params=db_params)
+        game_reader = GameReader(db_pool=db_pool)
         formated_timeline = game_reader.get_game_summary(game_id=game_id)
         if formated_timeline is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
@@ -74,16 +75,14 @@ async def add_game(message: str):
             detail=str(e)
         )
     finally:
-        if game_processor is not None:
-            game_processor.close_connection()
-        if game_reader is not None:
-            game_reader.close_connection()
+        game_processor.close_connection()
+        game_reader.close_connection()
 
 
 @game_router.get("/delete/{game_id}", response_model=Dict[str, Any])
 async def delete_game(game_id: int):
     """Delete a game by ID."""
-    game_processor = GameWriter(db_params=db_params)
+    game_processor = GameWriter(db_pool=db_pool)
     try:
         game_processor.delete_game(game_id=game_id)
         return {"message": f"Game {game_id} deleted successfully"}
@@ -95,9 +94,8 @@ async def delete_game(game_id: int):
 
 @game_router.get("/timeline/{game_id}", response_model=Dict[str, Any])
 async def get_game_timeline(game_id: int):
-    game_reader = None
+    game_reader = GameReader(db_pool=db_pool)
     try:
-        game_reader = GameReader.GameReader(db_params=db_params)
         response = game_reader.get_game_timeline(game_id=game_id)
         if response is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
@@ -105,15 +103,13 @@ async def get_game_timeline(game_id: int):
     except psycopg2.Error as e:
         handle_db_error(e)
     finally:
-        if game_reader is not None:
-            game_reader.close_connection()
+        game_reader.close_connection()
 
 
 @game_router.get("/summary/{game_id}", response_model=Dict[str, Any])
 async def get_game_summary(game_id: int):
-    game_reader = None
+    game_reader = GameReader(db_pool=db_pool)
     try:
-        game_reader = GameReader.GameReader(db_params=db_params)
         response = game_reader.get_game_summary(game_id=game_id)
         if response is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
@@ -121,22 +117,21 @@ async def get_game_summary(game_id: int):
     except psycopg2.Error as e:
         handle_db_error(e)
     finally:
-        if game_reader is not None:
-            game_reader.close_connection()
+        game_reader.close_connection()
 
 
 @game_router.get("/history", response_model=List)
 async def get_all_games():
     game_reader = None
     try:
-        game_reader = GameReader.GameReader(db_params=db_params)
+        game_reader = GameReader(db_pool=db_pool)
         response = game_reader.get_all_games_summary()
         return response
     except psycopg2.Error as e:
         handle_db_error(e)
     finally:
-        if game_reader is not None:
-            game_reader.close_connection()
+        game_reader.close_connection()
+
 ############################################
 # Player routes
 ############################################
@@ -157,7 +152,7 @@ player_router = APIRouter(prefix="/v0/player", tags=["players"])
 
 @player_router.get("/", response_model=List)
 async def get_history_players(competitive: bool = Query(False, description="Filter for competitive players only")):
-    player_history = PlayerHistory(db_params=db_params)
+    player_history = PlayerHistory(db_pool=db_pool)
     try:
         if competitive:
             players_list = player_history.get_players_elo()
@@ -172,7 +167,7 @@ async def get_history_players(competitive: bool = Query(False, description="Filt
 
 @player_router.post("/login", response_model=Dict)
 async def login(login_data: UserLogin):
-    player_history = PlayerHistory(db_params=db_params)
+    player_history = PlayerHistory(db_pool=db_pool)
     try:
         result = player_history.check_user_password(username=login_data.username, password=login_data.password)
         if "error" in result:
@@ -186,7 +181,7 @@ async def login(login_data: UserLogin):
 
 @player_router.put("/update_password", response_model=Dict)
 async def update_password(data: PasswordUpdate):
-    player_history = PlayerHistory(db_params=db_params)
+    player_history = PlayerHistory(db_pool=db_pool)
     try:
         result = player_history.update_password(
             id=data.id,
@@ -204,7 +199,7 @@ async def update_password(data: PasswordUpdate):
 
 @player_router.put("/update_competitive", response_model=Dict)
 async def update_competitive(data: CompetitiveStatusUpdate):
-    player_history = PlayerHistory(db_params=db_params)
+    player_history = PlayerHistory(db_pool=db_pool)
     try:
         result = player_history.update_competitive_status(
             id=data.id,
@@ -217,6 +212,7 @@ async def update_competitive(data: CompetitiveStatusUpdate):
         handle_db_error(e)
     finally:
         player_history.close_connection()
+
 ############################################
 # Main handling
 ############################################
@@ -228,6 +224,20 @@ app = FastAPI(
 
 app.include_router(game_router)
 app.include_router(player_router)
+
+@app.on_event("startup")
+async def startup():
+    global db_pool
+    db_pool = SimpleConnectionPool(minconn=1, maxconn=10, **db_params)
+
+@app.on_event("shutdown")
+async def shutdown():
+    global db_pool
+    if db_pool:
+        db_pool.closeall()
+        db_pool = None
+        print("Database connection pool closed.")
+
 @app.get("/", status_code=status.HTTP_200_OK)
 async def health_check():
     """API health check endpoint."""
