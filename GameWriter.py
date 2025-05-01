@@ -139,6 +139,7 @@ class GameWriter:
         # Delete game
         try:
             cursor.execute("DELETE FROM game WHERE id = %s", (game_id,))
+            cursor.execute("UPDATE user_message_history SET game_id = NULL WHERE game_id = %s", (game_id,))
             self.conn.commit()
             self._update_elo_scores(from_datetime=result[0])
         except Exception as e:
