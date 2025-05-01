@@ -6,8 +6,8 @@ from dotenv import load_dotenv
 from fastapi import APIRouter, FastAPI, HTTPException, Query, status
 from pydantic import BaseModel
 
-from game_timeline import game_timeline, get_all_games_summary
-from GameProcessor import GameProcessor, log_game_message
+import GameReader
+from GameWriter import GameWriter, log_game_message
 from parse_game_message import parse_game_string
 from PlayerHistory import PlayerHistory
 
@@ -49,7 +49,7 @@ game_router = APIRouter(prefix="/v0/game", tags=["games"])
 async def add_game(message: str):
     """Add a new game from message string."""
     secret_key = os.getenv("app_client_secret_key")
-    game_processor = None
+    game_processor, game_reader = None, None
     try:
         # insert the game message into a history table
         log_game_message(message=message, db_params=db_params)
@@ -57,10 +57,12 @@ async def add_game(message: str):
         parsed_game = parse_game_string(encrypted_message=message, secret_key=secret_key)
 
         # add the raw game to the database
-        game_processor = GameProcessor(db_params=db_params)
+        game_processor = GameWriter(db_params=db_params)
+        game_reader = GameReader.GameReader(db_params=db_params)
         game_id = game_processor.insert(**parsed_game)
         
-        formated_timeline = game_timeline(game_id=game_id)
+        game_reader = GameReader.GameReader(db_params=db_params)
+        formated_timeline = game_reader.get_game_summary(game_id=game_id)
         if formated_timeline is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
         return formated_timeline
@@ -74,12 +76,14 @@ async def add_game(message: str):
     finally:
         if game_processor is not None:
             game_processor.close_connection()
+        if game_reader is not None:
+            game_reader.close_connection()
 
 
 @game_router.get("/delete/{game_id}", response_model=Dict[str, Any])
 async def delete_game(game_id: int):
     """Delete a game by ID."""
-    game_processor = GameProcessor(db_params=db_params)
+    game_processor = GameWriter(db_params=db_params)
     try:
         game_processor.delete_game(game_id=game_id)
         return {"message": f"Game {game_id} deleted successfully"}
@@ -91,18 +95,48 @@ async def delete_game(game_id: int):
 
 @game_router.get("/timeline/{game_id}", response_model=Dict[str, Any])
 async def get_game_timeline(game_id: int):
-    response = game_timeline(game_id=game_id, db_params=db_params)
-    if response is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
-    return response
+    game_reader = None
+    try:
+        game_reader = GameReader.GameReader(db_params=db_params)
+        response = game_reader.get_game_timeline(game_id=game_id)
+        if response is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
+        return response
+    except psycopg2.Error as e:
+        handle_db_error(e)
+    finally:
+        if game_reader is not None:
+            game_reader.close_connection()
+
+
+@game_router.get("/summary/{game_id}", response_model=Dict[str, Any])
+async def get_game_summary(game_id: int):
+    game_reader = None
+    try:
+        game_reader = GameReader.GameReader(db_params=db_params)
+        response = game_reader.get_game_summary(game_id=game_id)
+        if response is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
+        return response
+    except psycopg2.Error as e:
+        handle_db_error(e)
+    finally:
+        if game_reader is not None:
+            game_reader.close_connection()
 
 
 @game_router.get("/history", response_model=List)
 async def get_all_games():
-    response = get_all_games_summary()
-    if response is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No games found")
-    return response
+    game_reader = None
+    try:
+        game_reader = GameReader.GameReader(db_params=db_params)
+        response = game_reader.get_all_games_summary()
+        return response
+    except psycopg2.Error as e:
+        handle_db_error(e)
+    finally:
+        if game_reader is not None:
+            game_reader.close_connection()
 ############################################
 # Player routes
 ############################################

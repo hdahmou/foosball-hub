@@ -28,6 +28,7 @@ Example: `fpDSKTEAvAiADAJAAAAAACEADEADEADEADEADEADEAEEAEEAEEAGB`
 - GET `/` - Health check
 - GET `/v0/game/add/{message}` - Add a new game
 - GET `/v0/game/timeline/{id_game}` - Get timeline of game
+- GET `/v0/game/summary/{id_game}` - Get summary of game
 - GET `/v0/game/history` - Get summary of all games
 - GET `/v0/player?competitive=[False|True]` - Get list of active players, if competitive flag is set to True get only the competitive ones with their elo score, the lists are ordered by elo, then by name
 

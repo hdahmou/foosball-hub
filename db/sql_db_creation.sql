@@ -15,6 +15,7 @@ create table public.game (
     fk_game_type integer not null,
     red_final_score integer not null,
     blue_final_score integer not null,
+    game_duration integer not null,
     constraint game_pkey primary key (id),
     constraint game_date_key unique (start_time),
     constraint game_id_key unique (id),
