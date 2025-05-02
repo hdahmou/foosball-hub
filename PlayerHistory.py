@@ -26,7 +26,7 @@ class PlayerHistory:
 
     def get_players(self) -> List[Dict]:
         cursor = self._get_cursor()
-        query = "SELECT id, username FROM player WHERE is_active = true AND is_competitive = true ORDER BY username ASC" 
+        query = "SELECT id, username FROM player WHERE is_active = true ORDER BY username ASC" 
         cursor.execute(query)
         players = cursor.fetchall()
         cursor.close()
