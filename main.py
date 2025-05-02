@@ -63,7 +63,7 @@ async def add_game(message: str):
         update_game_message(message_id=message_id, game_id=game_id, db_pool=db_pool)
         # get a summary to return
         game_reader = GameReader(db_pool=db_pool)
-        formated_timeline = game_reader.get_game_summary(game_id=game_id)
+        formated_timeline = game_reader.get(game_id=game_id)
         if formated_timeline is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
         return formated_timeline
@@ -121,11 +121,11 @@ async def get_game_summary(game_id: int):
 
 
 @game_router.get("/history", response_model=List)
-async def get_all_games():
+async def get_all_games(player_id: int = Query(None, description="Filter for player ID")):
     game_reader = None
     try:
         game_reader = GameReader(db_pool=db_pool)
-        response = game_reader.get_all_games_summary()
+        response = game_reader.get_all_games_summary(player_id=player_id)
         return response
     except psycopg2.Error as e:
         handle_db_error(e)

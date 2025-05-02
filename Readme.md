@@ -36,12 +36,16 @@ Example: `fpDSKTEAvAiADAJAAAAAACEADEADEADEADEADEADEAEEAEEAEEAGB`
   Get a summary of a game by its ID.
 
 - **GET** `/v0/game/history`  
-  Get summaries of all games.
+  Get summaries of all games.  
+  **Optional Query Parameter:**  
+  - `player_id`: Filter by player ID.
 
 ## Player Endpoints
 
-- **GET** `/v0/player?competitive=[False|True]`  
-  Get a list of active players. If `competitive=True`, returns only competitive players with their ELO scores.
+- **GET** `/v0/player`  
+  Get a list of active players.
+  **Optional Query Parameter:**
+  - `competitive`: return only competitive players with their ELO scores
 
 - **POST** `/v0/player/login`  
   Log in a player.  

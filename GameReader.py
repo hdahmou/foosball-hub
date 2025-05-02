@@ -248,14 +248,13 @@ class GameReader:
             "timeline": timeline
         }
 
-
     def get_game_summary(self, game_id: int) -> Optional[Dict[str, Any]]:
         """
         Get a summary of a single game with player statistics.
         
         Args:
             game_id: The ID of the game
-            
+                
         Returns:
             Dictionary with game summary information or None if game doesn't exist
         """
@@ -278,50 +277,42 @@ class GameReader:
         }
 
 
-    def get_all_games_summary(self) -> List[Dict[str, Any]]:
+    def get_all_games_summary(self, player_id: Optional[int] = None) -> List[Dict[str, Any]]:
         """
         Get summaries of all games in the database.
+        If player_id is provided, return only games in which that player participated.
         
+        Args:
+            player_id: Optional ID of the player to filter games by
+            
         Returns:
             List of game summary dictionaries
         """
         cursor = self._get_cursor()
         
-        # Get all games with their basic info
-        cursor.execute("""
-            SELECT 
-                g.id, 
-                g.start_time, 
-                gt.name as game_type, 
-                g.red_final_score, 
-                g.blue_final_score,
-                g.game_duration as duration
-            FROM game g
-            JOIN game_type gt ON g.fk_game_type = gt.id
-            ORDER BY g.start_time DESC
-        """)
+        if player_id is not None:
+            # Get all game IDs where the specific player participated
+            cursor.execute("""
+                SELECT 
+                    g.id,
+                    pg.side as player_side,
+                    pg.time_in_attack as player_time_in_attack,
+                    pg.initial_position as player_initial_position,
+                    pg.elo_score as player_elo_score
+                FROM game g
+                JOIN player_game pg ON g.id = pg.fk_game
+                WHERE pg.fk_player = %s
+                ORDER BY g.start_time DESC
+            """, (player_id,))
+        else:
+            # Get all game IDs
+            cursor.execute("""
+                SELECT g.id
+                FROM game g
+                ORDER BY g.start_time DESC
+            """)
         
-        games = cursor.fetchall()
-        games_summary = []
-        
-        for game in games:
-            game_id = game["id"]
-            
-            # Get players information for this game
-            players = self._get_players_by_game(game_id)
-            teams = self._organize_players_by_team(players)
-            
-            # Format the game summary
-            game_summary = {
-                "game_id": game["id"],
-                "date": game["start_time"],
-                "game_type": game["game_type"],
-                "red_score": game["red_final_score"],
-                "blue_score": game["blue_final_score"],
-                "duration_seconds": game["duration"],
-                "red_team": teams["red_team"],
-                "blue_team": teams["blue_team"],
-            }
-            games_summary.append(game_summary)
+        game_data = cursor.fetchall()
+        games_summary = [self.get_game_summary(game["id"]) for game in game_data]
         
         return games_summary
