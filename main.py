@@ -47,12 +47,11 @@ def handle_db_error(e: Exception) -> None:
 ############################################
 game_router = APIRouter(prefix="/v0/game", tags=["games"])
 
-@game_router.get("/add/{message}", response_model=Dict[str, Any])
+@game_router.get("/add/{message}", response_model=Dict[str, int])
 async def add_game(message: str):
     """Add a new game from message string."""
     secret_key = os.getenv("app_client_secret_key")
     game_processor = GameWriter(db_pool=db_pool)
-    game_reader = GameReader(db_pool=db_pool)
     try:
         # insert the game message into a history table
         message_id = log_game_message(message=message, db_pool=db_pool)
@@ -61,22 +60,16 @@ async def add_game(message: str):
         # add the raw game to the database
         game_id = game_processor.insert(**parsed_game)
         update_game_message(message_id=message_id, game_id=game_id, db_pool=db_pool)
-        # get a summary to return
-        game_reader = GameReader(db_pool=db_pool)
-        formated_timeline = game_reader.get(game_id=game_id)
-        if formated_timeline is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
-        return formated_timeline
+        return {"game_id": game_id}
     except psycopg2.Error as e:
         handle_db_error(e)
-    except ValueError as e:
+    except Exception as e:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(e)
         )
     finally:
         game_processor.close_connection()
-        game_reader.close_connection()
 
 
 @game_router.get("/delete/{game_id}", response_model=Dict[str, Any])
