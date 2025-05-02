@@ -82,7 +82,7 @@ class GameReader:
                 p.id as player_id,
                 p.username,
                 pg.id as player_game_id,
-                pg.elo_score,
+                CASE WHEN p.is_competitive = false THEN NULL ELSE pg.elo_score END as elo_score,
                 pg.side,
                 pg.time_in_attack,
                 pg.initial_position
@@ -298,9 +298,10 @@ class GameReader:
                     pg.side as player_side,
                     pg.time_in_attack as player_time_in_attack,
                     pg.initial_position as player_initial_position,
-                    pg.elo_score as player_elo_score
+                    CASE WHEN p.is_competitive = false THEN NULL ELSE pg.elo_score END as player_elo_score
                 FROM game g
                 JOIN player_game pg ON g.id = pg.fk_game
+                JOIN player p ON pg.fk_player = p.id
                 WHERE pg.fk_player = %s
                 ORDER BY g.start_time DESC
             """, (player_id,))
