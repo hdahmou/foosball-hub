@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from GameReader import GameReader
 from GameWriter import GameWriter, log_game_message, update_game_message
+from log_event import log_requested_ressource
 from parse_game_message import parse_game_string
 from PlayerHistory import PlayerHistory
 
@@ -43,6 +44,28 @@ def handle_db_error(e: Exception) -> None:
     )
 
 ############################################
+# Log routes
+############################################
+class RessourceLogger(BaseModel):
+    id_player: int
+    requested_ressource: str
+
+log_router = APIRouter(prefix="/v0/log", tags=["logs"])
+
+@log_router.post("/", status_code=status.HTTP_204_NO_CONTENT)
+async def log_ressourse_accessed(log_data: RessourceLogger):
+    try:
+        log_requested_ressource(player_id=log_data.id_player, requested_ressource=log_data.requested_ressource, db_pool=db_pool)
+        return 
+    except psycopg2.Error as e:
+        handle_db_error(e)
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(e)
+        )
+
+############################################
 # Game routes
 ############################################
 game_router = APIRouter(prefix="/v0/game", tags=["games"])
@@ -63,7 +86,7 @@ async def add_game(message: str):
         return {"game_id": game_id}
     except psycopg2.Error as e:
         handle_db_error(e)
-    except Exception as e:
+    except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(e)
@@ -217,6 +240,7 @@ app = FastAPI(
 
 app.include_router(game_router)
 app.include_router(player_router)
+app.include_router(log_router)
 
 @app.on_event("startup")
 async def startup():
