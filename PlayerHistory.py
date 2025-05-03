@@ -106,7 +106,21 @@ class PlayerHistory:
 
     def update_competitive_status(self, id, is_competitive):
         cursor = self._get_cursor()
-        cursor.execute("UPDATE player SET is_competitive = %s WHERE id = %s", (is_competitive, id))
-        self.conn.commit()
-        cursor.close()
-        return {"message": "Competitive status updated successfully"}
+        try:
+            # Update player's competitive status
+            cursor.execute("UPDATE player SET is_competitive = %s WHERE id = %s", (is_competitive, id))
+            
+            # Log the change in competitive_flag_switch table
+            cursor.execute(
+                "INSERT INTO competitive_flag_switch (fk_player, new_state) VALUES (%s, %s)",
+                (id, is_competitive)
+            )
+            
+            self.conn.commit()
+            response = {"message": "Competitive status updated successfully"}
+        except Exception as e:
+            self.conn.rollback()
+            response = {"error": f"Failed to update competitive status: {str(e)}"}
+        finally:
+            cursor.close()
+        return response
