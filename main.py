@@ -213,6 +213,21 @@ async def update_password(data: PasswordUpdate):
         player_history.close_connection()
 
 
+@player_router.get("/reset_password/{player_id}", response_model=Dict)
+async def reset_password(player_id: int):
+    secret_key = os.getenv("app_client_secret_key")
+    player_history = PlayerHistory(db_pool=db_pool)
+    try:
+        result = player_history.reset_password(player_id=player_id, secret_key=secret_key)
+        if "error" in result:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=result["error"])
+        return result
+    except psycopg2.Error as e:
+        handle_db_error(e)
+    finally:
+        player_history.close_connection()
+
+
 @player_router.put("/update_competitive", response_model=Dict)
 async def update_competitive(data: CompetitiveStatusUpdate):
     player_history = PlayerHistory(db_pool=db_pool)

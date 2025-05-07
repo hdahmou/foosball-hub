@@ -1,8 +1,11 @@
+import base64
 from typing import Dict, List
 
 import bcrypt
 import psycopg2
 import psycopg2.extras
+from Cryptodome.Cipher import AES
+from Cryptodome.Util import Padding
 from psycopg2.pool import SimpleConnectionPool
 
 
@@ -98,6 +101,26 @@ class PlayerHistory:
                 response = {"message": "Password updated successfully"}
             else:
                 response = {"error": "Incorrect current password"}
+        else:
+            response = {"error": "User not found"}
+        cursor.close()
+        return response
+    
+
+    def reset_password(self, player_id, secret_key):
+        cursor = self._get_cursor()
+        cursor.execute("SELECT username FROM player WHERE id = %s", (player_id,))
+        result = cursor.fetchone()
+        if result:
+            block_size = 16
+            cipher = AES.new(secret_key.encode('ascii'), AES.MODE_ECB)
+            temp = "ID:" + str(player_id) + ";Name:" + result["username"] + ";"
+            password = cipher.encrypt(Padding.pad(temp.encode('utf-8'), block_size, style='pkcs7'))
+            new_password = base64.b64encode(password, altchars='-_'.encode())
+            new_password_hash = bcrypt.hashpw(new_password, bcrypt.gensalt()).decode('utf-8')
+            cursor.execute("UPDATE player SET password_hash = %s WHERE id = %s", (new_password_hash, player_id))
+            self.conn.commit()
+            response = {"message": "Password reset successfully for user: " + result["username"] + " with id: " + str(player_id)}
         else:
             response = {"error": "User not found"}
         cursor.close()
