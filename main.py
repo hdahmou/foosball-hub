@@ -75,14 +75,20 @@ async def add_game(message: str):
     """Add a new game from message string."""
     secret_key = os.getenv("app_client_secret_key")
     game_processor = GameWriter(db_pool=db_pool)
+    conn = db_pool.getconn()
     try:
-        # insert the game message into a history table
+        # This section is vulnerable to race conditions, a lock is used to prevent this
+        cursor = conn.cursor()
+        cursor.execute("SELECT pg_advisory_xact_lock(42)")
+            # insert the game message into a history table
         message_id = log_game_message(message=message, db_pool=db_pool)
-        # decrypt and decode the message
+            # decrypt and decode the message
         parsed_game = parse_game_string(encrypted_message=message, secret_key=secret_key)
-        # add the raw game to the database
+            # add the raw game to the database
         game_id = game_processor.insert(**parsed_game)
         update_game_message(message_id=message_id, game_id=game_id, db_pool=db_pool)
+        # open the lock
+        conn.commit()
         return {"game_id": game_id}
     except psycopg2.Error as e:
         handle_db_error(e)
@@ -93,6 +99,7 @@ async def add_game(message: str):
         )
     finally:
         game_processor.close_connection()
+        db_pool.putconn(conn)
 
 
 @game_router.get("/delete/{game_id}", response_model=Dict[str, Any])
@@ -146,7 +153,8 @@ async def get_all_games(player_id: int = Query(None, description="Filter for pla
     except psycopg2.Error as e:
         handle_db_error(e)
     finally:
-        game_reader.close_connection()
+        if game_reader:
+            game_reader.close_connection()
 
 ############################################
 # Player routes
