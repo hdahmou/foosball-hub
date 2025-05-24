@@ -68,6 +68,34 @@ class PlayerHistory:
             })
         cursor.close()
         return elo_per_player
+    
+
+    def add_player(self, username, is_competitive, password):
+        cursor = self._get_cursor()
+        try:    
+            # Check if username already exists
+            cursor.execute("SELECT id FROM player WHERE LOWER(username) = LOWER(%s)", (username,))
+            if cursor.fetchone():
+                return {"error": "Username already exists"}
+            
+            # Hash password using bcrypt
+            password_hash = bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+            
+            # Insert new player
+            cursor.execute(
+                "INSERT INTO player (username, is_competitive, is_active, password_hash) VALUES (%s, %s, %s, %s) RETURNING id", 
+                (username, is_competitive, True, password_hash)
+            )
+            player_id = cursor.fetchone()["id"]
+            
+            self.conn.commit()
+            response = {"message": "Player added successfully", "id": player_id}
+        except Exception as e:
+            self.conn.rollback()
+            response = {"error": f"Failed to add player: {str(e)}"}
+        finally:
+            cursor.close()
+        return response
 
 
     def check_user_password(self, username, password):
