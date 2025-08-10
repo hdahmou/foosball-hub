@@ -1,6 +1,9 @@
 import os
+from datetime import datetime, time, timedelta
 from typing import Any, Dict, List
-
+import logging
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import psycopg2
 from dotenv import load_dotenv
 from fastapi import APIRouter, FastAPI, HTTPException, Query, status, Depends
@@ -12,6 +15,13 @@ from GameWriter import GameWriter, log_game_message, update_game_message
 from log_event import log_requested_ressource
 from parse_game_message import parse_game_string
 from PlayerHistory import PlayerHistory
+from CacheManager import CacheManager
+
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
 
 ############################################
 # Load environment variables
@@ -50,6 +60,34 @@ async def get_db_pool() -> SimpleConnectionPool:
             detail="Database connection not available"
         )
     return global_db_pool
+
+############################################
+# Scheduled tasks
+############################################
+async def daily_ping_job():
+    """Execute a daily ping at midnight."""
+    while True:
+        try:
+            now = datetime.now()
+            tomorrow_midnight = datetime.combine(now.date(), time(0, 0)) + timedelta(days=1)
+            seconds_until_midnight = (tomorrow_midnight - now).total_seconds()
+            await asyncio.sleep(seconds_until_midnight)
+            if global_db_pool:
+                try:
+                    log_requested_ressource(
+                        player_id=None, 
+                        requested_ressource="system_daily_ping", 
+                        db_pool=global_db_pool
+                    )
+                    logging.info("Daily ping executed successfully")
+                except Exception as e:
+                    logging.error(f"Failed to execute daily ping: {str(e)}")
+            else:
+                logging.error("Database pool not available for daily ping")
+                
+        except Exception as e:
+            logging.error(f"Error in daily ping job: {str(e)}")
+            await asyncio.sleep(3600)
 
 ############################################
 # Log routes
@@ -164,6 +202,57 @@ async def get_all_games(player_id: int = Query(None, description="Filter for pla
         if game_reader:
             game_reader.close_connection()
 
+############################################
+# Cache debug routes
+############################################
+cache_router = APIRouter(prefix="/v0/cache", tags=["cache"])
+
+@cache_router.delete("/clear", response_model=Dict[str, Any])
+async def clear_cache(db_pool: SimpleConnectionPool=Depends(get_db_pool)):
+    """Clear all cache entries."""
+    cache_manager = CacheManager(db_pool)
+    try:
+        deleted_count = cache_manager.clear_all_cache()
+        return {"message": f"Cleared {deleted_count} cache entries"}
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Error clearing cache: {str(e)}"
+        )
+    finally:
+        cache_manager.close_connection()
+
+
+@cache_router.post("/rebuild", response_model=Dict[str, Any])
+async def rebuild_cache(db_pool: SimpleConnectionPool=Depends(get_db_pool)):    
+    def rebuild_cache_task():
+        game_reader = None
+        cache_manager = None
+        try:
+            game_reader = GameReader(db_pool)
+            cache_manager = CacheManager(db_pool)
+            cache_manager.clear_all_cache()
+            cursor = game_reader._get_cursor()
+            cursor.execute("SELECT id FROM game ORDER BY start_time")
+            game_ids = [row["id"] for row in cursor.fetchall()]
+            for game_id in game_ids:
+                try:
+                    game_reader.get_game_summary(game_id)
+                except Exception as e:
+                    logging.error(f"Failed to cache game {game_id}: {str(e)}")
+            logging.info(f"Cache rebuild completed for {len(game_ids)} games")
+        except Exception as e:
+            logging.error(f"Cache rebuild failed: {str(e)}")
+        finally:
+            if game_reader:
+                game_reader.close_connection()
+            if cache_manager:
+                cache_manager.close_connection()
+    
+    loop = asyncio.get_event_loop()
+    executor = ThreadPoolExecutor(max_workers=1)
+    loop.run_in_executor(executor, rebuild_cache_task)
+    return {"message": "Cache rebuild started in background. Check logs for progress."}
 ############################################
 # Player routes
 ############################################
@@ -299,11 +388,14 @@ app = FastAPI(
 app.include_router(game_router)
 app.include_router(player_router)
 app.include_router(log_router)
+app.include_router(cache_router)
 
 @app.on_event("startup")
 async def startup():
     global global_db_pool
     global_db_pool = SimpleConnectionPool(minconn=1, maxconn=10, **db_params)
+    asyncio.create_task(daily_ping_job())
+    logging.info("Daily ping job started")
 
 @app.on_event("shutdown")
 async def shutdown():

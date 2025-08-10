@@ -8,6 +8,7 @@ import psycopg2.extras
 from psycopg2.pool import SimpleConnectionPool
 
 from compute_elo import compute_new_elo
+from CacheManager import CacheManager
 
 
 def log_game_message(message: str, db_pool) -> int:
@@ -33,7 +34,7 @@ def log_game_message(message: str, db_pool) -> int:
     return row_id
 
 
-def update_game_message(message_id: int, game_id: str, db_pool) -> None:
+def update_game_message(message_id: int, game_id: int, db_pool) -> None:
     """
     Update a game message in the history table.
     
@@ -70,6 +71,7 @@ class GameWriter:
         self.db_pool = db_pool
         self.conn.autocommit = False
         self.action_types = self._load_action_types()
+        self.cache_manager = CacheManager(db_pool)
 
 
     def close_connection(self):
@@ -125,7 +127,14 @@ class GameWriter:
             self.conn.rollback()
             raise e
             
+        # Update ELO scores and invalidate cache for affected games
         self._update_elo_scores(game_date)
+        # Invalidate cache for all games from this date onwards (due to ELO recalculation)
+        try:
+            self.cache_manager.invalidate_cache_from_date(game_date)
+        except Exception:
+            # If cache invalidation fails, don't fail the request
+            pass
         return game_id
 
 
@@ -147,6 +156,12 @@ class GameWriter:
             cursor.execute("UPDATE user_message_history SET game_id = NULL WHERE game_id = %s", (game_id,))
             self.conn.commit()
             self._update_elo_scores(from_datetime=result[0])
+            # Invalidate cache for all games from this date onwards (due to ELO recalculation)
+            try:
+                self.cache_manager.invalidate_cache_from_date(result[0])
+            except Exception:
+                # If cache invalidation fails, don't fail the request
+                pass
         except Exception as e:
             self.conn.rollback()
             raise e

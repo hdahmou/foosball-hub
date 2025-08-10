@@ -4,6 +4,8 @@ import psycopg2
 import psycopg2.extras
 from psycopg2.pool import SimpleConnectionPool
 
+from CacheManager import CacheManager
+
 
 class GameReader:
     """
@@ -20,6 +22,7 @@ class GameReader:
         """
         self.conn = db_pool.getconn()
         self.db_pool = db_pool
+        self.cache_manager = CacheManager(db_pool)
 
 
     def close_connection(self):
@@ -251,6 +254,7 @@ class GameReader:
     def get_game_summary(self, game_id: int) -> Optional[Dict[str, Any]]:
         """
         Get a summary of a single game with player statistics.
+        Uses cache when available to improve performance.
         
         Args:
             game_id: The ID of the game
@@ -258,14 +262,21 @@ class GameReader:
         Returns:
             Dictionary with game summary information or None if game doesn't exist
         """
+        # Try to get from cache first
+        cached_summary = self.cache_manager.get_cached_game_summary(game_id)
+        if cached_summary is not None:
+            return cached_summary
+        
+        # If not in cache, compute the summary
         game_info = self._get_game_basic_info(game_id)
-        if not game_info: return None
+        if not game_info: 
+            return None
         
         players = self._get_players_by_game(game_id)
         teams = self._organize_players_by_team(players, include_action_frequencies=True)
         
         # Format the game summary
-        return {
+        summary = {
             "game_id": game_info["id"],
             "date": game_info["start_time"],
             "game_type": game_info["game_type"],
@@ -275,9 +286,18 @@ class GameReader:
             "red_team": teams["red_team"],
             "blue_team": teams["blue_team"],
         }
+        
+        # Store in cache for future use
+        try:
+            self.cache_manager.store_game_summary(game_id, summary)
+        except Exception as e:
+            # If cache storage fails, don't fail the request
+            pass
+        
+        return summary
 
 
-    def get_all_games_summary(self, player_id: Optional[int] = None) -> List[Dict[str, Any]]:
+    def get_all_games_summary(self, player_id: Optional[int] = None) -> List[Dict[str, Any] | None]:
         """
         Get summaries of all games in the database.
         If player_id is provided, return only games in which that player participated.
@@ -294,11 +314,7 @@ class GameReader:
             # Get all game IDs where the specific player participated
             cursor.execute("""
                 SELECT 
-                    g.id,
-                    pg.side as player_side,
-                    pg.time_in_attack as player_time_in_attack,
-                    pg.initial_position as player_initial_position,
-                    CASE WHEN p.is_competitive = false THEN NULL ELSE pg.elo_score END as player_elo_score
+                    g.id
                 FROM game g
                 JOIN player_game pg ON g.id = pg.fk_game
                 JOIN player p ON pg.fk_player = p.id
