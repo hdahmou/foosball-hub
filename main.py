@@ -368,6 +368,8 @@ async def update_competitive(data: CompetitiveStatusUpdate, db_pool: SimpleConne
             id=data.id,
             is_competitive=data.is_competitive
         )
+        cache_manager = CacheManager(db_pool)
+        cache_manager.clear_all_cache()
         if "error" in result:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=result["error"])
         return result
@@ -375,6 +377,7 @@ async def update_competitive(data: CompetitiveStatusUpdate, db_pool: SimpleConne
         handle_db_error(e)
     finally:
         player_history.close_connection()
+        cache_manager.close_connection()
 
 ############################################
 # Main handling
