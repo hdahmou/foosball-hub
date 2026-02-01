@@ -296,43 +296,55 @@ class GameReader:
         except Exception as e:
             # If cache storage fails, don't fail the request
             pass
-        
+        print(summary)
         return summary
 
 
-    def get_all_games_summary(self, player_id: Optional[int] = None) -> List[Dict[str, Any] | None]:
+    def get_all_games_summary(
+        self,
+        player_id: Optional[int] = None,
+        page: Optional[int] = None,
+        page_size: Optional[int] = None,
+    ) -> List[Dict[str, Any] | None]:
         """
-        Get summaries of all games in the database.
-        If player_id is provided, return only games in which that player participated.
-        
+        Get summaries of games.
+
         Args:
-            player_id: Optional ID of the player to filter games by
+            player_id: Optional ID of the player to filter games by.
+            page: Optional page number (1-indexed) for pagination.
+            page_size: Optional number of items per page. When provided, pagination
+                is applied; otherwise all games are returned.
             
         Returns:
             List of game summary dictionaries
         """
         cursor = self._get_cursor()
-        
+
+        # Build base query and parameters dynamically
+        query_parts = [
+            "SELECT g.id",
+            "FROM game g",
+        ]
+        params = []
+
         if player_id is not None:
-            # Get all game IDs where the specific player participated
-            cursor.execute("""
-                SELECT 
-                    g.id
-                FROM game g
-                JOIN player_game pg ON g.id = pg.fk_game
-                JOIN player p ON pg.fk_player = p.id
-                WHERE pg.fk_player = %s
-                ORDER BY g.start_time DESC
-            """, (player_id,))
-        else:
-            # Get all game IDs
-            cursor.execute("""
-                SELECT g.id
-                FROM game g
-                ORDER BY g.start_time DESC
-            """)
-        
+            query_parts.append("JOIN player_game pg ON g.id = pg.fk_game")
+            query_parts.append("WHERE pg.fk_player = %s")
+            params.append(player_id)
+
+        query_parts.append("ORDER BY g.start_time DESC")
+
+        if page_size is not None:
+            page_value = page if page is not None else 1
+            offset = (page_value - 1) * page_size
+            query_parts.append("LIMIT %s OFFSET %s")
+            params.extend([page_size, offset])
+
+        query = "\n".join(query_parts)
+        cursor.execute(query, tuple(params))
+
         game_data = cursor.fetchall()
+        print(game_data)
         games_summary = [self.get_game_summary(game["id"]) for game in game_data]
-        
+
         return games_summary

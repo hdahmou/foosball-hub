@@ -31,6 +31,7 @@ class CacheManager:
             db_pool: A connection pool for PostgreSQL database connections
         """
         self.conn = db_pool.getconn()
+        self.conn.autocommit = True
         self.db_pool = db_pool
     
     def close_connection(self):

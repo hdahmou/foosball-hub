@@ -1,6 +1,6 @@
 import os
 from datetime import datetime, time, timedelta
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 import logging
 import asyncio
 import psycopg2
@@ -189,11 +189,28 @@ async def get_game_summary(game_id: int, db_pool: SimpleConnectionPool=Depends(g
 
 
 @game_router.get("/history", response_model=List)
-async def get_all_games(player_id: int = Query(None, description="Filter for player ID"), db_pool: SimpleConnectionPool=Depends(get_db_pool)):
+async def get_all_games(
+    player_id: int = Query(None, description="Filter for player ID"),
+    page: Optional[int] = Query(
+        None,
+        ge=1,
+        description="Page number (1-indexed). Only used when page_size is set."
+    ),
+    page_size: Optional[int] = Query(
+        None,
+        ge=1,
+        description="Items per page. When omitted, all games are returned."
+    ),
+    db_pool: SimpleConnectionPool=Depends(get_db_pool)
+):
     game_reader = None
     try:
         game_reader = GameReader(db_pool=db_pool)
-        response = game_reader.get_all_games_summary(player_id=player_id)
+        response = game_reader.get_all_games_summary(
+            player_id=player_id,
+            page=page,
+            page_size=page_size,
+        )
         return response
     except psycopg2.Error as e:
         handle_db_error(e)
