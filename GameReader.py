@@ -29,7 +29,10 @@ class GameReader:
         """
         Close the database connection.
         """
+        # Release both the reader's own connection and the cache manager's connection
         self.db_pool.putconn(self.conn)
+        if self.cache_manager:
+            self.cache_manager.close_connection()
 
 
     def _get_cursor(self):

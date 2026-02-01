@@ -3,7 +3,6 @@ from datetime import datetime, time, timedelta
 from typing import Any, Dict, List
 import logging
 import asyncio
-from concurrent.futures import ThreadPoolExecutor
 import psycopg2
 from dotenv import load_dotenv
 from fastapi import APIRouter, FastAPI, HTTPException, Query, status, Depends
@@ -227,11 +226,9 @@ async def clear_cache(db_pool: SimpleConnectionPool=Depends(get_db_pool)):
 async def rebuild_cache(db_pool: SimpleConnectionPool=Depends(get_db_pool)):    
     def rebuild_cache_task():
         game_reader = None
-        cache_manager = None
         try:
             game_reader = GameReader(db_pool)
-            cache_manager = CacheManager(db_pool)
-            cache_manager.clear_all_cache()
+            game_reader.cache_manager.clear_all_cache()
             cursor = game_reader._get_cursor()
             cursor.execute("SELECT id FROM game ORDER BY start_time")
             game_ids = [row["id"] for row in cursor.fetchall()]
@@ -246,12 +243,9 @@ async def rebuild_cache(db_pool: SimpleConnectionPool=Depends(get_db_pool)):
         finally:
             if game_reader:
                 game_reader.close_connection()
-            if cache_manager:
-                cache_manager.close_connection()
     
-    loop = asyncio.get_event_loop()
-    executor = ThreadPoolExecutor(max_workers=1)
-    loop.run_in_executor(executor, rebuild_cache_task)
+    loop = asyncio.get_running_loop()
+    loop.run_in_executor(None, rebuild_cache_task)
     return {"message": "Cache rebuild started in background. Check logs for progress."}
 ############################################
 # Player routes
