@@ -4,6 +4,7 @@ import json
 from datetime import datetime
 from typing import Any
 
+import psycopg2.extras
 from psycopg2.pool import SimpleConnectionPool
 
 from app.db.repository import BaseRepository
@@ -34,6 +35,27 @@ class Repository(BaseRepository):
             self.rollback()
             raise exc
 
+    def get_cached_game_summaries(self, game_ids: list[int]) -> dict[int, dict[str, Any]]:
+        if not game_ids:
+            return {}
+
+        cursor = self.dict_cursor()
+        try:
+            cursor.execute(
+                """
+                SELECT game_id, data
+                FROM game_summary_cache
+                WHERE game_id = ANY(%s)
+                """,
+                (game_ids,),
+            )
+            return {row["game_id"]: row["data"] for row in cursor.fetchall()}
+        except Exception as exc:
+            self.rollback()
+            raise exc
+        finally:
+            cursor.close()
+
     def store_game_summary(self, game_id: int, summary_data: dict[str, Any]) -> None:
         try:
             cursor = self.cursor()
@@ -50,6 +72,33 @@ class Repository(BaseRepository):
         except Exception as exc:
             self.rollback()
             raise exc
+
+    def store_game_summaries(self, summaries_by_game_id: dict[int, dict[str, Any]]) -> None:
+        if not summaries_by_game_id:
+            return
+
+        values = [
+            (game_id, json.dumps(summary_data, cls=DateTimeEncoder))
+            for game_id, summary_data in summaries_by_game_id.items()
+        ]
+
+        cursor = self.cursor()
+        try:
+            psycopg2.extras.execute_values(
+                cursor,
+                """
+                INSERT INTO game_summary_cache (game_id, data)
+                VALUES %s
+                ON CONFLICT (game_id) DO UPDATE SET data = EXCLUDED.data
+                """,
+                values,
+            )
+            self.commit()
+        except Exception as exc:
+            self.rollback()
+            raise exc
+        finally:
+            cursor.close()
 
     def invalidate_cache_from_date(self, from_date: datetime) -> int:
         try:

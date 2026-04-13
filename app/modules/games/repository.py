@@ -243,6 +243,42 @@ class Repository(BaseRepository):
         finally:
             cursor.close()
 
+    def list_game_summary_player_rows(self, game_ids: list[int]) -> list[dict[str, Any]]:
+        if not game_ids:
+            return []
+
+        cursor = self.dict_cursor()
+        try:
+            cursor.execute(
+                """
+                SELECT
+                    g.id AS game_id,
+                    g.start_time,
+                    gt.name AS game_type,
+                    g.red_final_score,
+                    g.blue_final_score,
+                    g.game_duration AS duration,
+                    p.id AS player_id,
+                    p.username,
+                    p.is_competitive,
+                    pg.id AS player_game_id,
+                    pg.elo_score,
+                    pg.side,
+                    pg.time_in_attack,
+                    pg.initial_position
+                FROM game g
+                JOIN game_type gt ON g.fk_game_type = gt.id
+                JOIN player_game pg ON pg.fk_game = g.id
+                JOIN player p ON pg.fk_player = p.id
+                WHERE g.id = ANY(%s)
+                ORDER BY g.start_time DESC, g.id DESC, pg.side, pg.initial_position
+                """,
+                (game_ids,),
+            )
+            return cursor.fetchall()
+        finally:
+            cursor.close()
+
     def get_game_actions(self, game_id: int) -> list[dict[str, Any]]:
         cursor = self.dict_cursor()
         try:
@@ -262,6 +298,37 @@ class Repository(BaseRepository):
                 ORDER BY a.offset_time
                 """,
                 (game_id,),
+            )
+            return cursor.fetchall()
+        finally:
+            cursor.close()
+
+    def list_action_frequency_rows_by_game_ids(
+        self,
+        game_ids: list[int],
+    ) -> list[dict[str, Any]]:
+        if not game_ids:
+            return []
+
+        cursor = self.dict_cursor()
+        try:
+            cursor.execute(
+                """
+                SELECT
+                    pg.fk_game AS game_id,
+                    a.fk_player_game AS player_game_id,
+                    at.name AS action_type,
+                    a.position,
+                    COUNT(*) AS count
+                FROM action a
+                JOIN player_game pg ON a.fk_player_game = pg.id
+                JOIN action_type at ON a.fk_action_type = at.id
+                WHERE pg.fk_game = ANY(%s)
+                AND at.name != 'swap_players'
+                GROUP BY pg.fk_game, a.fk_player_game, at.name, a.position
+                ORDER BY pg.fk_game DESC, a.fk_player_game, at.name, a.position
+                """,
+                (game_ids,),
             )
             return cursor.fetchall()
         finally:

@@ -168,10 +168,28 @@ class Service:
             page=page,
             page_size=page_size,
         )
+        if not game_ids:
+            return []
+
+        summaries_by_game_id = self.cache_service.get_cached_game_summaries(game_ids)
+        missing_game_ids = [
+            game_id for game_id in game_ids if game_id not in summaries_by_game_id
+        ]
+
+        if missing_game_ids:
+            built_summaries = self._build_game_summaries(missing_game_ids)
+            summaries_by_game_id.update(built_summaries)
+
+            if built_summaries:
+                try:
+                    self.cache_service.store_game_summaries(built_summaries)
+                except Exception:
+                    pass
+
         return [
-            summary
+            summaries_by_game_id[game_id]
             for game_id in game_ids
-            if (summary := self.get_game_summary(game_id)) is not None
+            if game_id in summaries_by_game_id
         ]
 
     def list_game_ids(self) -> list[int]:
@@ -402,6 +420,66 @@ class Service:
                 result[action_type][position] = count
 
         return result
+
+    def _build_game_summaries(self, game_ids: list[int]) -> dict[int, dict[str, Any]]:
+        summary_rows = self.repository.list_game_summary_player_rows(game_ids)
+        if not summary_rows:
+            return {}
+
+        action_frequency_rows = self.repository.list_action_frequency_rows_by_game_ids(game_ids)
+        action_frequencies_by_player_game = self._build_action_frequency_maps_by_player_game(
+            action_frequency_rows
+        )
+
+        summaries_by_game_id: dict[int, dict[str, Any]] = {}
+        for row in summary_rows:
+            game_id = row["game_id"]
+            if game_id not in summaries_by_game_id:
+                summaries_by_game_id[game_id] = {
+                    "game_id": game_id,
+                    "date": row["start_time"],
+                    "game_type": row["game_type"],
+                    "red_score": row["red_final_score"],
+                    "blue_score": row["blue_final_score"],
+                    "duration_seconds": row["duration"],
+                    "red_team": [],
+                    "blue_team": [],
+                }
+
+            player_summary = {
+                "player_id": row["player_id"],
+                "username": row["username"],
+                "elo_score": row["elo_score"] if row["is_competitive"] else None,
+                "time_in_attack": row["time_in_attack"],
+                "action_frequencies": action_frequencies_by_player_game.get(
+                    row["player_game_id"],
+                    {},
+                ),
+            }
+
+            if row["side"] == "red":
+                summaries_by_game_id[game_id]["red_team"].append(player_summary)
+            else:
+                summaries_by_game_id[game_id]["blue_team"].append(player_summary)
+
+        return summaries_by_game_id
+
+    def _build_action_frequency_maps_by_player_game(
+        self,
+        rows: list[dict[str, Any]],
+    ) -> dict[int, dict[str, dict[str, int]]]:
+        rows_by_player_game: dict[int, list[dict[str, Any]]] = {}
+
+        for row in rows:
+            player_game_id = row["player_game_id"]
+            if player_game_id not in rows_by_player_game:
+                rows_by_player_game[player_game_id] = []
+            rows_by_player_game[player_game_id].append(row)
+
+        return {
+            player_game_id: self._build_action_frequency_map(player_rows)
+            for player_game_id, player_rows in rows_by_player_game.items()
+        }
 
     def _build_dirty_history(
         self,
