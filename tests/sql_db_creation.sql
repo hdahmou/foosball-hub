@@ -114,4 +114,5 @@ create table public.game_summary_cache (
     constraint game_summary_cache_game_id_fkey foreign KEY (game_id) references game (id) on delete CASCADE
 ) TABLESPACE pg_default;
 
+INSERT INTO "public"."game_type" ("id", "name") VALUES (0, 'free'), (1, 'strict');
 INSERT INTO "public"."action_type" ("id", "name", "actor_team_score_impact", "other_team_score_impact") VALUES ('2', 'goal', '1', '0'), ('3', 'gamelle', '0', '-1'), ('4', 'lob_goal', '2', '0'), ('5', 'lob_gamelle', '2', '-1'), ('6', 'gamelle_lob', '-1', '2'), ('7', 'suicide_goal', '0', '1'), ('8', 'swap_players', '0', '0');

@@ -1,0 +1,250 @@
+from __future__ import annotations
+
+from typing import Any
+
+from psycopg2.pool import SimpleConnectionPool
+
+from app.db.repository import BaseRepository
+
+
+class Repository(BaseRepository):
+    def __init__(self, db_pool: SimpleConnectionPool):
+        super().__init__(db_pool)
+
+    def get_player_profile_meta(self, player_id: int) -> dict[str, Any] | None:
+        cursor = self.dict_cursor()
+        try:
+            cursor.execute(
+                """
+                SELECT id, username, is_competitive
+                FROM player
+                WHERE id = %s AND is_active = true
+                """,
+                (player_id,),
+            )
+            return cursor.fetchone()
+        finally:
+            cursor.close()
+
+    def get_players(self) -> list[dict[str, Any]]:
+        cursor = self.dict_cursor()
+        try:
+            cursor.execute(
+                "SELECT id, username FROM player WHERE is_active = true ORDER BY username ASC"
+            )
+            return cursor.fetchall()
+        finally:
+            cursor.close()
+
+    def get_players_elo(self) -> list[dict[str, Any]]:
+        cursor = self.dict_cursor()
+        try:
+            cursor.execute(
+                """
+                WITH latest_games AS (
+                    SELECT
+                        pg.fk_player,
+                        pg.elo_score,
+                        g.start_time,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY pg.fk_player
+                            ORDER BY g.start_time DESC
+                        ) AS rn
+                    FROM player_game pg
+                    JOIN game g ON pg.fk_game = g.id
+                )
+                SELECT
+                    p.id AS player_id,
+                    p.username,
+                    COALESCE(lg.elo_score, 1000) AS elo_score
+                FROM player p
+                LEFT JOIN latest_games lg
+                    ON p.id = lg.fk_player AND lg.rn = 1
+                WHERE p.is_active = true AND p.is_competitive = true
+                ORDER BY elo_score DESC, p.username ASC
+                """
+            )
+            return cursor.fetchall()
+        finally:
+            cursor.close()
+
+    def get_competitive_rank_row(self, player_id: int) -> dict[str, Any] | None:
+        cursor = self.dict_cursor()
+        try:
+            cursor.execute(
+                """
+                WITH latest_games AS (
+                    SELECT
+                        pg.fk_player,
+                        pg.elo_score,
+                        g.start_time,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY pg.fk_player
+                            ORDER BY g.start_time DESC
+                        ) AS rn
+                    FROM player_game pg
+                    JOIN game g ON pg.fk_game = g.id
+                ),
+                ranked_players AS (
+                    SELECT
+                        p.id AS player_id,
+                        COALESCE(lg.elo_score, 1000) AS elo_score,
+                        ROW_NUMBER() OVER (
+                            ORDER BY COALESCE(lg.elo_score, 1000) DESC, p.username ASC
+                        ) AS rank
+                    FROM player p
+                    LEFT JOIN latest_games lg
+                        ON p.id = lg.fk_player AND lg.rn = 1
+                    WHERE p.is_active = true AND p.is_competitive = true
+                )
+                SELECT rank, elo_score
+                FROM ranked_players
+                WHERE player_id = %s
+                """,
+                (player_id,),
+            )
+            return cursor.fetchone()
+        finally:
+            cursor.close()
+
+    def list_player_profile_rows(self, player_id: int) -> list[dict[str, Any]]:
+        cursor = self.dict_cursor()
+        try:
+            cursor.execute(
+                """
+                SELECT
+                    g.id AS game_id,
+                    g.start_time,
+                    CASE
+                        WHEN pg_target.side = 'red' THEN g.red_final_score
+                        ELSE g.blue_final_score
+                    END AS player_score,
+                    CASE
+                        WHEN pg_target.side = 'red' THEN g.blue_final_score
+                        ELSE g.red_final_score
+                    END AS opponent_score,
+                    pg_target.elo_score,
+                    pg_target.time_in_attack,
+                    teammate.id AS teammate_id,
+                    teammate.username AS teammate_username,
+                    opponent.id AS opponent_id,
+                    opponent.username AS opponent_username
+                FROM player_game pg_target
+                JOIN game g ON pg_target.fk_game = g.id
+                JOIN player_game pg_teammate
+                    ON pg_teammate.fk_game = pg_target.fk_game
+                    AND pg_teammate.side = pg_target.side
+                    AND pg_teammate.id != pg_target.id
+                JOIN player teammate ON pg_teammate.fk_player = teammate.id
+                JOIN player_game pg_opponent
+                    ON pg_opponent.fk_game = pg_target.fk_game
+                    AND pg_opponent.side != pg_target.side
+                JOIN player opponent ON pg_opponent.fk_player = opponent.id
+                WHERE pg_target.fk_player = %s
+                ORDER BY g.start_time ASC, g.id ASC, opponent.username ASC, opponent.id ASC
+                """,
+                (player_id,),
+            )
+            return cursor.fetchall()
+        finally:
+            cursor.close()
+
+    def get_player_id_by_username(self, username: str) -> int | None:
+        cursor = self.dict_cursor()
+        try:
+            cursor.execute(
+                "SELECT id FROM player WHERE LOWER(username) = LOWER(%s)",
+                (username,),
+            )
+            result = cursor.fetchone()
+            return result["id"] if result else None
+        finally:
+            cursor.close()
+
+    def create_player(
+        self,
+        username: str,
+        is_competitive: bool,
+        password_hash: str,
+    ) -> int:
+        cursor = self.dict_cursor()
+        try:
+            cursor.execute(
+                """
+                INSERT INTO player (username, is_competitive, is_active, password_hash)
+                VALUES (%s, %s, %s, %s)
+                RETURNING id
+                """,
+                (username, is_competitive, True, password_hash),
+            )
+            return cursor.fetchone()["id"]
+        finally:
+            cursor.close()
+
+    def get_player_credentials(self, username: str) -> dict[str, Any] | None:
+        cursor = self.dict_cursor()
+        try:
+            cursor.execute(
+                """
+                SELECT id, username, is_competitive, password_hash
+                FROM player
+                WHERE LOWER(username) = %s AND is_active = true
+                """,
+                (username.lower(),),
+            )
+            return cursor.fetchone()
+        finally:
+            cursor.close()
+
+    def get_password_hash(self, player_id: int) -> str | None:
+        cursor = self.dict_cursor()
+        try:
+            cursor.execute("SELECT password_hash FROM player WHERE id = %s", (player_id,))
+            result = cursor.fetchone()
+            return result["password_hash"] if result else None
+        finally:
+            cursor.close()
+
+    def update_password_hash(self, player_id: int, password_hash: str) -> bool:
+        cursor = self.cursor()
+        try:
+            cursor.execute(
+                "UPDATE player SET password_hash = %s WHERE id = %s",
+                (password_hash, player_id),
+            )
+            return cursor.rowcount > 0
+        finally:
+            cursor.close()
+
+    def get_username_by_id(self, player_id: int) -> str | None:
+        cursor = self.dict_cursor()
+        try:
+            cursor.execute("SELECT username FROM player WHERE id = %s", (player_id,))
+            result = cursor.fetchone()
+            return result["username"] if result else None
+        finally:
+            cursor.close()
+
+    def update_competitive_status(self, player_id: int, is_competitive: bool) -> bool:
+        cursor = self.cursor()
+        try:
+            cursor.execute(
+                "UPDATE player SET is_competitive = %s WHERE id = %s",
+                (is_competitive, player_id),
+            )
+            return cursor.rowcount > 0
+        finally:
+            cursor.close()
+
+    def log_competitive_switch(self, player_id: int, is_competitive: bool) -> None:
+        cursor = self.cursor()
+        try:
+            cursor.execute(
+                """
+                INSERT INTO competitive_flag_switch (fk_player, new_state)
+                VALUES (%s, %s)
+                """,
+                (player_id, is_competitive),
+            )
+        finally:
+            cursor.close()

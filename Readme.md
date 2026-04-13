@@ -1,164 +1,76 @@
 # Foosball Ranking API
 
-A FastAPI-based web service for managing foosball games, player rankings, and statistics.
+FastAPI service for foosball games, player rankings, logs, and cache management.
 
-# Installation and Setup
+## Requirements
 
-## Prerequisites
-- Python 3.7 or higher
-- PostgreSQL database
+- Python 3.11+
+- PostgreSQL
 
-## Installation Steps
+## Setup
 
-1. **Create and activate virtual environment:**
+1. Create and activate a virtual environment:
    ```shell
-   # Windows
-   py -m venv .venv 
-   .venv\Scripts\activate
-   
-   # Linux/macOS
    python3 -m venv .venv
    source .venv/bin/activate
    ```
-
-2. **Install dependencies:**
+2. Install dependencies:
    ```shell
    pip install -r requirements.txt
    ```
-
-3. **Environment Variables:**
-   Create a `.env` file in the project root with the following variables:
+3. Create a `.env` file in the project root:
    ```env
-   dbname=your_database_name
-   dbuser=your_database_user
-   dbpassword=your_database_password
-   dbhost=your_database_host
-   dbport=your_database_port
-   app_client_secret_key=your_secret_key_for_encryption
+   DB_NAME=your_database_name
+   DB_USER=your_database_user
+   DB_PASSWORD=your_database_password
+   DB_HOST=your_database_host
+   DB_PORT=your_database_port
+   APP_CLIENT_SECRET_KEY=your_application_secret_key
+   ADMIN_TOKEN=your_admin_token
+   ALLOWED_WEBSITES=https://app.example.com,https://admin.example.com
    ```
-
-4. **Start the server:**
+4. Start the server:
    ```shell
-   uvicorn --port 5000 --host 127.0.0.1 main:app --reload
+   uvicorn --host 127.0.0.1 --port 5000 app.main:app --reload
    ```
 
-5. **Access API Documentation:**
-   - Interactive API docs: `http://127.0.0.1:5000/docs`
-   - ReDoc documentation: `http://127.0.0.1:5000/redoc`
+## API docs
 
-## Features
+- Base API prefix: `/v1`
+- Health check: `/`
+- Swagger UI: `http://127.0.0.1:5000/docs`
+- ReDoc: `http://127.0.0.1:5000/redoc`
 
-- **FastAPI Framework**: Modern, fast web framework for building APIs
-- **Database Connection Pooling**: Efficient PostgreSQL connection management
-- **Background Tasks**: Automated daily ping jobs
-- **Caching System**: Performance optimization with cache management
-- **Authentication**: Player login and password management
-- **ELO Rating System**: Competitive player ranking
-- **Game Timeline**: Detailed game action tracking
+Swagger and ReDoc are protected by `ADMIN_TOKEN`.
 
-# Message format
-```
+- Opening `/docs` or `/redoc` in a browser triggers a Basic auth prompt.
+- Use any username.
+- Use `ADMIN_TOKEN` as the password.
+- For admin-protected endpoints inside Swagger, click `Authorize` and enter the same token for `x-admin-token`.
+
+Swagger is the source of truth for endpoints, request bodies, and response schemas.
+
+## Message format
+
+Game ingestion uses a compact base64 payload:
+
+```text
 [YYMDHMS][ID1][ID2][ID3][ID4][T][Actions........]
 |_______||____|____|____|___||_|________________|
-    8      RF   RB   BF  BB   1   2  1 (repeated)
-                2 each            |  |
-                                  |  `- Action Type
-                                  `- Time
+    8      RF   RB   BF  BB   1   2  1 repeated
 ```
-The message is codded on Base64
-Example: `fpDSKTEAvAiADAJAAAAAACEADEADEADEADEADEADEAEEAEEAEEAGB`
 
-# Available Endpoints
+- `YYMDHMS`: timestamp
+- `ID1..ID4`: player ids
+- `T`: game type
+- each action is encoded as `time + action type`
 
-## Game Endpoints
+Example:
 
-- **GET** `/v0/game/add/{message}`  
-  Add a new game from an encoded message string.
-  **Returns:** `{"game_id": int}`
+```text
+fpDSKTEAvAiADAJAAAAAACEADEADEADEADEADEADEAEEAEEAEEAGB
+```
 
-- **GET** `/v0/game/delete/{game_id}`  
-  Delete a game by its ID.
-  **Returns:** `{"message": "Game {game_id} deleted successfully"}`
+## Database schema
 
-- **GET** `/v0/game/timeline/{game_id}`  
-  Get a detailed timeline of a game by its ID.
-
-- **GET** `/v0/game/summary/{game_id}`  
-  Get a summary of a game by its ID.
-
-- **GET** `/v0/game/history`  
-  Get summaries of all games.  
-  **Optional Query Parameter:**  
-  - `player_id`: Filter by player ID.
-
-## Player Endpoints
-
-- **GET** `/v0/player`  
-  Get a list of active players.  
-  **Optional Query Parameter:**
-  - `competitive`: Return only competitive players with their ELO scores
-
-- **POST** `/v0/player/register`  
-  Register a new player.  
-  **Body:**  
-  ```json
-  {
-    "username": "string",
-    "is_competitive": bool,
-    "password": "string"
-  }
-  ```
-
-- **POST** `/v0/player/login`  
-  Log in a player.  
-  **Body:**  
-  ```json
-  {
-    "username": "string",
-    "password": "string"
-  }
-  ```
-
-- **PUT** `/v0/player/update_password`  
-  Update a player's password.  
-  **Body:**  
-  ```json
-  {
-    "id": int,
-    "current_password": "string",
-    "new_password": "string"
-  }
-  ```
-
-- **GET** `/v0/player/reset_password/{player_id}`  
-  Reset a player's password (admin function).  
-  **Returns:** New password information.
-
-- **PUT** `/v0/player/update_competitive`  
-  Update a player's competitive status.  
-  **Body:**  
-  ```json
-  {
-    "id": int,
-    "is_competitive": bool
-  }
-  ```
-
-## Cache Management Endpoints
-
-- **DELETE** `/v0/cache/clear`  
-  Clear all cache entries.  
-  **Returns:** `{"message": "Cleared {count} cache entries"}`
-
-- **POST** `/v0/cache/rebuild`  
-  Rebuild the entire cache in the background.  
-  **Returns:** `{"message": "Cache rebuild started in background. Check logs for progress."}`
-
-## Health Check
-
-- **GET** `/`  
-  API health check endpoint.  
-  **Returns:** `{"status": "healthy"}`
-
-# Database schema
-![batabase schema](./db/database_schema.png)
+![Database schema](./database_schema.png)
