@@ -20,6 +20,7 @@ from app.modules.players.schemas import (
     PasswordResetResponse,
     PlayerLoginResponse,
     PlayerProfileResponse,
+    PlayerQrIdResponse,
     PlayerRegistration,
     PlayerRegistrationResponse,
     UserLogin,
@@ -60,6 +61,28 @@ def get_player_profile(
         return player_service.get_player_profile(player_id)
     except NotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except psycopg2.Error as exc:
+        handle_db_error(exc)
+    finally:
+        player_service.close()
+
+
+@router.get("/{player_id}/qr_id", response_model=PlayerQrIdResponse)
+def get_qr_id(
+    player_id: int,
+    _: None = Depends(admin_or_website_required),
+    settings: Settings = Depends(get_settings),
+    db_pool: SimpleConnectionPool = Depends(get_db_pool),
+):
+    player_service = Service(db_pool)
+
+    try:
+        return player_service.get_qr_id(
+            player_id=player_id,
+            secret_key=settings.app_client_secret_key,
+        )
+    except NotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     except psycopg2.Error as exc:
         handle_db_error(exc)
     finally:
@@ -140,12 +163,6 @@ def reset_password(
     settings: Settings = Depends(get_settings),
     db_pool: SimpleConnectionPool = Depends(get_db_pool),
 ):
-    if not settings.app_client_secret_key:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="App client secret key is not configured",
-        )
-
     player_service = Service(db_pool)
 
     try:

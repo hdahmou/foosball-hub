@@ -36,6 +36,10 @@ class PasswordResetResponse(BaseModel):
     qr_code_content: str
 
 
+class PlayerQrIdResponse(BaseModel):
+    qr_id: str
+
+
 class PlayerRegistrationResponse(BaseModel):
     message: str
     id: int

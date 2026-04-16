@@ -7,7 +7,7 @@ from psycopg2.pool import SimpleConnectionPool
 
 from app.modules.cache.service import Service as CacheService
 from app.modules.players.auth import (
-    build_reset_password,
+    get_init_password,
     hash_password,
     hash_password_bytes,
     verify_password,
@@ -112,27 +112,34 @@ class Service:
             self.repository.rollback()
             raise exc
 
+    def get_qr_id(self, player_id: int, secret_key: str) -> dict[str, str]:
+        _, init_password = self._get_player_init_password(player_id, secret_key)
+        return {"qr_id": init_password.decode("ascii")}
+
     def reset_password(self, player_id: int, secret_key: str) -> dict[str, str]:
-        username = self.repository.get_username_by_id(player_id)
-        if username is None:
-            raise NotFoundError("User not found")
+        username, init_password = self._get_player_init_password(player_id, secret_key)
 
         try:
-            new_password = build_reset_password(player_id, username, secret_key)
             updated = self.repository.update_password_hash(
                 player_id,
-                hash_password_bytes(new_password),
+                hash_password_bytes(init_password),
             )
             if not updated:
                 raise NotFoundError("User not found")
             self.repository.commit()
             return {
                 "username": username,
-                "qr_code_content": new_password.decode("ascii"),
+                "qr_code_content": init_password.decode("ascii"),
             }
         except Exception as exc:
             self.repository.rollback()
             raise exc
+
+    def _get_player_init_password(self, player_id: int, secret_key: str) -> tuple[str, bytes]:
+        username = self.repository.get_username_by_id(player_id)
+        if username is None:
+            raise NotFoundError("User not found")
+        return username, get_init_password(player_id, username, secret_key)
 
     def update_competitive_status(self, player_id: int, is_competitive: bool) -> None:
         cache_service = None

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 import secrets
 from dataclasses import dataclass
@@ -10,6 +11,8 @@ from dotenv import load_dotenv
 
 
 load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 
 def _normalize_origin(value: str) -> str:
@@ -78,8 +81,18 @@ class Settings:
             return True
 
         if origin:
-            return _normalize_origin(origin) in self.allowed_websites
+            normalized_origin = _normalize_origin(origin)
+            if normalized_origin in self.allowed_websites:
+                return True
 
+            logger.warning(
+                "Rejected request from disallowed origin: %s (normalized: %s)",
+                origin,
+                normalized_origin,
+            )
+            return False
+
+        logger.warning("Rejected request without Origin header")
         return False
 
 
