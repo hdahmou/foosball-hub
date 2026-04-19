@@ -7,10 +7,11 @@ from typing import Any
 from psycopg2.pool import SimpleConnectionPool
 
 from app.modules.cache.service import Service as CacheService
-from app.modules.games.elo import compute_new_elo
+from app.modules.games.elo import build_updated_elo_scores
 from app.modules.games.errors import InvalidMessageError, NotFoundError
 from app.modules.games.parser import parse_game_string
 from app.modules.games.repository import Repository
+from app.modules.seasons.repository import get_selected_season, season_contains_datetime
 
 
 class Service:
@@ -39,10 +40,15 @@ class Service:
             action_types = self.repository.load_action_types()
             red_score, blue_score = self._calculate_scores(game_actions, action_types)
             game_date = parsed_game["game_date"]
+            latest_season = get_selected_season(self.repository)
+
+            if not season_contains_datetime(latest_season, game_date):
+                raise InvalidMessageError("Game date does not fit in the latest season")
 
             game_id = self.repository.insert_game_entry(
                 game_type=parsed_game["game_type"],
                 game_date=game_date,
+                season_id=latest_season["id"],
                 red_score=red_score,
                 blue_score=blue_score,
                 game_duration=game_actions[-1]["offset_time"],
@@ -63,7 +69,11 @@ class Service:
             )
             self.repository.link_user_message_to_game(message_id=message_id, game_id=game_id)
 
-            updated_elo_scores = self._get_updated_elo_scores(game_date)
+            updated_elo_scores = build_updated_elo_scores(
+                repository=self.repository,
+                season_id=latest_season["id"],
+                from_datetime=game_date,
+            )
             self.repository.update_player_game_elo_scores(updated_elo_scores)
             self.repository.commit()
 
@@ -81,17 +91,21 @@ class Service:
                     self.repository.rollback()
 
     def delete_game(self, game_id: int) -> None:
-        game_date = self.repository.get_game_start_time(game_id)
-        if game_date is None:
+        game_context = self.repository.get_game_context(game_id)
+        if game_context is None:
             raise NotFoundError("Game not found")
 
         try:
             self.repository.delete_game(game_id)
             self.repository.unlink_messages_for_game(game_id)
-            updated_elo_scores = self._get_updated_elo_scores(game_date)
+            updated_elo_scores = build_updated_elo_scores(
+                repository=self.repository,
+                season_id=game_context["fk_season"],
+                from_datetime=game_context["start_time"],
+            )
             self.repository.update_player_game_elo_scores(updated_elo_scores)
             self.repository.commit()
-            self._invalidate_cache_from_date(game_date)
+            self._invalidate_cache_from_date(game_context["start_time"])
         except Exception:
             self.repository.rollback()
             raise
@@ -160,11 +174,14 @@ class Service:
     def get_all_games_summary(
         self,
         player_id: int | None = None,
+        season_id: int | None = None,
         page: int | None = None,
         page_size: int | None = None,
     ) -> list[dict[str, Any]]:
+        resolved_season_id = get_selected_season(self.repository, season_id)["id"]
         game_ids = self.repository.list_game_ids(
             player_id=player_id,
+            season_id=resolved_season_id,
             page=page,
             page_size=page_size,
         )
@@ -318,65 +335,6 @@ class Service:
 
         return {"red_team": red_team, "blue_team": blue_team}
 
-    def _get_updated_elo_scores(self, from_datetime: datetime) -> dict[int, float]:
-        dirty_history = self._build_dirty_history(
-            self.repository.list_elo_history_rows(from_datetime)
-        )
-        updated_elo_scores: dict[int, float] = {}
-        player_current_elo: dict[int, float] = {}
-
-        for _, game_data in sorted(dirty_history.items(), key=lambda item: item[1]["time"]):
-            red_team = game_data["red_team"]
-            blue_team = game_data["blue_team"]
-            player_games = game_data["player_games"]
-
-            player_elos = {}
-            for player_id in red_team + blue_team:
-                if player_id in player_current_elo:
-                    player_elos[player_id] = player_current_elo[player_id]
-                else:
-                    player_elos[player_id] = self.repository.get_latest_elo(
-                        player_id,
-                        from_datetime,
-                    )
-
-            teams_data = [
-                {
-                    "team": red_team,
-                    "score": game_data["red_score"],
-                    "opponent_team": blue_team,
-                    "opponent_score": game_data["blue_score"],
-                },
-                {
-                    "team": blue_team,
-                    "score": game_data["blue_score"],
-                    "opponent_team": red_team,
-                    "opponent_score": game_data["red_score"],
-                },
-            ]
-
-            for team_info in teams_data:
-                team = team_info["team"]
-                score = team_info["score"]
-                opponent_team = team_info["opponent_team"]
-                opponent_score = team_info["opponent_score"]
-
-                for player_id in team:
-                    teammate_id = [team_member for team_member in team if team_member != player_id][0]
-                    new_elo = compute_new_elo(
-                        player_elos[player_id],
-                        player_elos[teammate_id],
-                        player_elos[opponent_team[0]],
-                        player_elos[opponent_team[1]],
-                        score,
-                        opponent_score,
-                    )
-                    new_elo = float(new_elo)
-                    updated_elo_scores[player_games[player_id]] = new_elo
-                    player_current_elo[player_id] = new_elo
-
-        return updated_elo_scores
-
     def _invalidate_cache_from_date(self, from_date: datetime) -> None:
         try:
             self.cache_service.invalidate_cache_from_date(from_date)
@@ -480,31 +438,3 @@ class Service:
             player_game_id: self._build_action_frequency_map(player_rows)
             for player_game_id, player_rows in rows_by_player_game.items()
         }
-
-    def _build_dirty_history(
-        self,
-        rows: list[dict[str, Any]],
-    ) -> dict[int, dict[str, Any]]:
-        dirty_history: dict[int, dict[str, Any]] = {}
-
-        for row in rows:
-            game_id = row["game_id"]
-
-            if game_id not in dirty_history:
-                dirty_history[game_id] = {
-                    "time": row["start_time"],
-                    "red_score": row["red_final_score"],
-                    "blue_score": row["blue_final_score"],
-                    "red_team": [],
-                    "blue_team": [],
-                    "player_games": {},
-                }
-
-            if row["side"] == "red":
-                dirty_history[game_id]["red_team"].append(row["player_id"])
-            else:
-                dirty_history[game_id]["blue_team"].append(row["player_id"])
-
-            dirty_history[game_id]["player_games"][row["player_id"]] = row["player_game_id"]
-
-        return dirty_history

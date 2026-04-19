@@ -13,6 +13,7 @@ from app.modules.games.schemas import (
     MessageResponse,
 )
 from app.modules.games.service import Service
+from app.modules.seasons.errors import NoSeasonError, NotFoundError as SeasonNotFoundError
 
 
 router = APIRouter(prefix="/game", tags=["games"])
@@ -31,6 +32,11 @@ def add_game(
         return {"game_id": game_id}
     except psycopg2.Error as exc:
         handle_db_error(exc)
+    except NoSeasonError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        )
     except InvalidMessageError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -100,6 +106,7 @@ def get_game_summary(
 @router.get("/history", response_model=list[GameSummaryResponse])
 def get_all_games(
     player_id: int | None = Query(None, description="Filter for player ID"),
+    season_id: int | None = Query(None, description="Season ID. Defaults to the latest season."),
     page: int | None = Query(
         None,
         ge=1,
@@ -118,10 +125,15 @@ def get_all_games(
     try:
         return game_service.get_all_games_summary(
             player_id=player_id,
+            season_id=season_id,
             page=page,
             page_size=page_size,
         )
     except psycopg2.Error as exc:
         handle_db_error(exc)
+    except SeasonNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except NoSeasonError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     finally:
         game_service.close()

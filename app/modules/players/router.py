@@ -26,6 +26,7 @@ from app.modules.players.schemas import (
     UserLogin,
 )
 from app.modules.players.service import Service
+from app.modules.seasons.errors import NoSeasonError, NotFoundError as SeasonNotFoundError
 
 
 router = APIRouter(prefix="/player", tags=["players"])
@@ -34,6 +35,10 @@ router = APIRouter(prefix="/player", tags=["players"])
 @router.get("/", response_model=list[dict[str, Any]])
 def get_history_players(
     competitive: bool = Query(False, description="Filter for competitive players only"),
+    season_id: int | None = Query(
+        None,
+        description="Season ID. Used when competitive=true. Defaults to the latest season.",
+    ),
     _: None = Depends(admin_or_website_required),
     db_pool: SimpleConnectionPool = Depends(get_db_pool),
 ):
@@ -41,10 +46,14 @@ def get_history_players(
 
     try:
         if competitive:
-            return player_service.get_players_elo()
+            return player_service.get_players_elo(season_id=season_id)
         return player_service.get_players()
     except psycopg2.Error as exc:
         handle_db_error(exc)
+    except SeasonNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except NoSeasonError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     finally:
         player_service.close()
 
@@ -52,15 +61,20 @@ def get_history_players(
 @router.get("/{player_id}/profile", response_model=PlayerProfileResponse)
 def get_player_profile(
     player_id: int,
+    season_id: int | None = Query(None, description="Season ID. Defaults to the latest season."),
     _: None = Depends(admin_or_website_required),
     db_pool: SimpleConnectionPool = Depends(get_db_pool),
 ):
     player_service = Service(db_pool)
 
     try:
-        return player_service.get_player_profile(player_id)
+        return player_service.get_player_profile(player_id, season_id=season_id)
     except NotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except SeasonNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except NoSeasonError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     except psycopg2.Error as exc:
         handle_db_error(exc)
     finally:

@@ -19,6 +19,7 @@ from app.modules.players.errors import (
     ValidationError,
 )
 from app.modules.players.repository import Repository
+from app.modules.seasons.repository import get_selected_season
 
 
 class Service:
@@ -32,19 +33,24 @@ class Service:
     def get_players(self) -> list[dict[str, Any]]:
         return self.repository.get_players()
 
-    def get_players_elo(self) -> list[dict[str, Any]]:
-        return self.repository.get_players_elo()
+    def get_players_elo(self, season_id: int | None = None) -> list[dict[str, Any]]:
+        return self.repository.get_players_elo(get_selected_season(self.repository, season_id)["id"])
 
-    def get_player_profile(self, player_id: int) -> dict[str, Any]:
+    def get_player_profile(
+        self,
+        player_id: int,
+        season_id: int | None = None,
+    ) -> dict[str, Any]:
         player_meta = self.repository.get_player_profile_meta(player_id)
         if player_meta is None:
             raise NotFoundError("User not found")
 
+        resolved_season_id = get_selected_season(self.repository, season_id)["id"]
         rank_row = None
         if player_meta["is_competitive"]:
-            rank_row = self.repository.get_competitive_rank_row(player_id)
+            rank_row = self.repository.get_competitive_rank_row(player_id, resolved_season_id)
 
-        profile_rows = self.repository.list_player_profile_rows(player_id)
+        profile_rows = self.repository.list_player_profile_rows(player_id, resolved_season_id)
         return self._build_player_profile(
             player_meta=player_meta,
             rank_row=rank_row,

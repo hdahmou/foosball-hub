@@ -4,10 +4,10 @@ from typing import Any
 
 from psycopg2.pool import SimpleConnectionPool
 
-from app.db.repository import BaseRepository
+from app.modules.seasons.repository import SeasonRepositoryMixin
 
 
-class Repository(BaseRepository):
+class Repository(SeasonRepositoryMixin):
     def __init__(self, db_pool: SimpleConnectionPool):
         super().__init__(db_pool)
 
@@ -36,7 +36,7 @@ class Repository(BaseRepository):
         finally:
             cursor.close()
 
-    def get_players_elo(self) -> list[dict[str, Any]]:
+    def get_players_elo(self, season_id: int) -> list[dict[str, Any]]:
         cursor = self.dict_cursor()
         try:
             cursor.execute(
@@ -48,10 +48,11 @@ class Repository(BaseRepository):
                         g.start_time,
                         ROW_NUMBER() OVER (
                             PARTITION BY pg.fk_player
-                            ORDER BY g.start_time DESC
+                            ORDER BY g.start_time DESC, g.id DESC
                         ) AS rn
                     FROM player_game pg
                     JOIN game g ON pg.fk_game = g.id
+                    WHERE g.fk_season = %s
                 )
                 SELECT
                     p.id AS player_id,
@@ -62,13 +63,18 @@ class Repository(BaseRepository):
                     ON p.id = lg.fk_player AND lg.rn = 1
                 WHERE p.is_active = true AND p.is_competitive = true
                 ORDER BY elo_score DESC, p.username ASC
-                """
+                """,
+                (season_id,),
             )
             return cursor.fetchall()
         finally:
             cursor.close()
 
-    def get_competitive_rank_row(self, player_id: int) -> dict[str, Any] | None:
+    def get_competitive_rank_row(
+        self,
+        player_id: int,
+        season_id: int,
+    ) -> dict[str, Any] | None:
         cursor = self.dict_cursor()
         try:
             cursor.execute(
@@ -80,10 +86,11 @@ class Repository(BaseRepository):
                         g.start_time,
                         ROW_NUMBER() OVER (
                             PARTITION BY pg.fk_player
-                            ORDER BY g.start_time DESC
+                            ORDER BY g.start_time DESC, g.id DESC
                         ) AS rn
                     FROM player_game pg
                     JOIN game g ON pg.fk_game = g.id
+                    WHERE g.fk_season = %s
                 ),
                 ranked_players AS (
                     SELECT
@@ -101,13 +108,13 @@ class Repository(BaseRepository):
                 FROM ranked_players
                 WHERE player_id = %s
                 """,
-                (player_id,),
+                (season_id, player_id),
             )
             return cursor.fetchone()
         finally:
             cursor.close()
 
-    def list_player_profile_rows(self, player_id: int) -> list[dict[str, Any]]:
+    def list_player_profile_rows(self, player_id: int, season_id: int) -> list[dict[str, Any]]:
         cursor = self.dict_cursor()
         try:
             cursor.execute(
@@ -141,13 +148,15 @@ class Repository(BaseRepository):
                     AND pg_opponent.side != pg_target.side
                 JOIN player opponent ON pg_opponent.fk_player = opponent.id
                 WHERE pg_target.fk_player = %s
+                AND g.fk_season = %s
                 ORDER BY g.start_time ASC, g.id ASC, opponent.username ASC, opponent.id ASC
                 """,
-                (player_id,),
+                (player_id, season_id),
             )
             return cursor.fetchall()
         finally:
             cursor.close()
+
 
     def get_player_id_by_username(self, username: str) -> int | None:
         cursor = self.dict_cursor()

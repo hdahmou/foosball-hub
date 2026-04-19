@@ -5,10 +5,10 @@ from typing import Any
 
 from psycopg2.pool import SimpleConnectionPool
 
-from app.db.repository import BaseRepository
+from app.modules.seasons.repository import SeasonalEloRepositoryMixin
 
 
-class Repository(BaseRepository):
+class Repository(SeasonalEloRepositoryMixin):
     def __init__(self, db_pool: SimpleConnectionPool):
         super().__init__(db_pool)
 
@@ -81,6 +81,7 @@ class Repository(BaseRepository):
         self,
         game_type: str,
         game_date: datetime,
+        season_id: int,
         red_score: int,
         blue_score: int,
         game_duration: int,
@@ -91,15 +92,16 @@ class Repository(BaseRepository):
                 """
                 INSERT INTO game (
                     start_time,
+                    fk_season,
                     fk_game_type,
                     red_final_score,
                     blue_final_score,
                     game_duration
                 )
-                VALUES (%s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s)
                 RETURNING id
                 """,
-                (game_date, game_type, red_score, blue_score, game_duration),
+                (game_date, season_id, game_type, red_score, blue_score, game_duration),
             )
             return cursor.fetchone()[0]
         finally:
@@ -180,12 +182,18 @@ class Repository(BaseRepository):
         finally:
             cursor.close()
 
-    def get_game_start_time(self, game_id: int) -> datetime | None:
-        cursor = self.cursor()
+    def get_game_context(self, game_id: int) -> dict[str, Any] | None:
+        cursor = self.dict_cursor()
         try:
-            cursor.execute("SELECT start_time FROM game WHERE id = %s", (game_id,))
-            result = cursor.fetchone()
-            return result[0] if result else None
+            cursor.execute(
+                """
+                SELECT start_time, fk_season
+                FROM game
+                WHERE id = %s
+                """,
+                (game_id,),
+            )
+            return cursor.fetchone()
         finally:
             cursor.close()
 
@@ -358,6 +366,7 @@ class Repository(BaseRepository):
     def list_game_ids(
         self,
         player_id: int | None = None,
+        season_id: int | None = None,
         page: int | None = None,
         page_size: int | None = None,
     ) -> list[int]:
@@ -368,11 +377,19 @@ class Repository(BaseRepository):
                 "FROM game g",
             ]
             params: list[Any] = []
+            conditions: list[str] = []
 
             if player_id is not None:
                 query_parts.append("JOIN player_game pg ON g.id = pg.fk_game")
-                query_parts.append("WHERE pg.fk_player = %s")
+                conditions.append("pg.fk_player = %s")
                 params.append(player_id)
+
+            if season_id is not None:
+                conditions.append("g.fk_season = %s")
+                params.append(season_id)
+
+            if conditions:
+                query_parts.append(f"WHERE {' AND '.join(conditions)}")
 
             query_parts.append("ORDER BY g.start_time DESC")
 
@@ -384,59 +401,5 @@ class Repository(BaseRepository):
 
             cursor.execute("\n".join(query_parts), tuple(params))
             return [row["id"] for row in cursor.fetchall()]
-        finally:
-            cursor.close()
-
-    def list_elo_history_rows(self, from_datetime: datetime) -> list[dict[str, Any]]:
-        cursor = self.dict_cursor()
-        try:
-            cursor.execute(
-                """
-                SELECT
-                    g.id AS game_id,
-                    g.start_time,
-                    g.red_final_score,
-                    g.blue_final_score,
-                    pg.id AS player_game_id,
-                    pg.fk_player AS player_id,
-                    pg.side
-                FROM game g
-                JOIN player_game pg ON g.id = pg.fk_game
-                WHERE g.start_time >= %s
-                ORDER BY g.start_time ASC
-                """,
-                (from_datetime,),
-            )
-            return cursor.fetchall()
-        finally:
-            cursor.close()
-
-    def get_latest_elo(self, player_id: int, from_datetime: datetime) -> int:
-        cursor = self.dict_cursor()
-        try:
-            cursor.execute(
-                """
-                SELECT pg.elo_score AS latest_elo
-                FROM player_game pg
-                JOIN game g ON pg.fk_game = g.id
-                WHERE pg.fk_player = %s AND g.start_time < %s
-                ORDER BY g.start_time DESC
-                LIMIT 1
-                """,
-                (player_id, from_datetime),
-            )
-            result = cursor.fetchone()
-            return result["latest_elo"] if result else 1000
-        finally:
-            cursor.close()
-
-    def update_player_game_elo_scores(self, updated_elo_scores: dict[int, float]) -> None:
-        cursor = self.dict_cursor()
-        try:
-            for player_game_id, new_elo in updated_elo_scores.items():
-                cursor.execute(
-                    "UPDATE player_game SET elo_score = %s WHERE id = %s",
-                    (new_elo, player_game_id),
-                )
         finally:
             cursor.close()
