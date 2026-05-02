@@ -1,0 +1,689 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#121b2d" />
+    <title>Foosball Hub</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700;900&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/assets/styles.css?v=admin-refactor-20260501" />
+    <script src="https://cdn.jsdelivr.net/npm/jdenticon@3.3.0/dist/jdenticon.min.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js" defer></script>
+    <script src="/assets/app.js?v=admin-refactor-20260501" type="module"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#mainContent">Skip to content</a>
+    <div class="app-shell">
+      <header class="site-header">
+        <a class="brand" href="/app" data-route="/" aria-label="Foosball Hub home">
+          <span class="brand-mark">⚽</span>
+          <span>
+            <strong>Foosball Hub</strong>
+            <small>tap goals · settle arguments</small>
+          </span>
+        </a>
+        <nav class="nav-links" aria-label="Main navigation">
+          <a href="/app" data-route="/">Home</a>
+          <a href="/app/record" data-route="/record">Add game</a>
+          <a href="/app/stats/global" data-route="/stats/global">Stats</a>
+          <a href="/app/terms" data-route="/terms">Terms</a>
+          <a href="/app/settings" data-route="/settings" data-private-nav class="hidden">Settings</a>
+          <a href="/app/admin" data-route="/admin" data-admin-nav class="hidden">Admin</a>
+        </nav>
+        <div class="topbar-actions">
+          <span id="sessionPill" class="status-pill muted">Public view</span>
+          <button id="loginButton" class="ghost-button" type="button">Sign in</button>
+          <button id="logoutButton" class="ghost-button hidden" type="button">Sign out</button>
+        </div>
+      </header>
+
+      <main id="mainContent" tabindex="-1">
+        <section id="homePage" class="page-view">
+          <section class="hero banner-section">
+            <div class="hero-copy-block">
+              <p class="eyebrow">Table-first scoring</p>
+              <h1>Foosball records that feel like the match, not paperwork.</h1>
+              <p class="hero-copy">
+                Record matches quickly, follow the current season, and sign in for rankings,
+                profiles, partnerships, and match details.
+              </p>
+              <div class="hero-actions">
+                <a class="primary-button" href="/app/record" data-route="/record">Add a game</a>
+                <a class="ghost-button" href="/app/stats/global" data-route="/stats/global">View player stats</a>
+              </div>
+            </div>
+            <aside class="hero-card" aria-live="polite">
+              <span class="hero-card-label">Current season pulse</span>
+              <strong id="heroGamesCount">— games</strong>
+              <span id="heroFunFact">Loading the latest table stats…</span>
+            </aside>
+          </section>
+
+          <section id="basicStatsSection" class="section-block">
+            <div class="section-title">
+              <div>
+                <p class="eyebrow">No names, current season</p>
+                <h2>Basic stats</h2>
+              </div>
+              <span class="season-chip">Current season</span>
+            </div>
+            <div id="publicStatsMessage" class="message hidden" role="status"></div>
+            <div id="homeMetricGrid" class="metric-grid metric-grid-home"></div>
+            <div class="home-stats-row">
+              <article class="card chart-card">
+                <div class="card-heading home-chart-heading">
+                  <div>
+                    <p id="homeChartEyebrow" class="eyebrow">Side split</p>
+                    <h3 id="homeChartTitle">Which side is cooking?</h3>
+                  </div>
+                  <div class="chart-card-controls" aria-label="Basic stats chart controls">
+                    <button type="button" class="ghost-button small icon-button" data-home-chart="prev" aria-label="Previous chart">‹</button>
+                    <span id="homeChartPage" class="subtle">1 / 2</span>
+                    <button type="button" class="ghost-button small icon-button" data-home-chart="next" aria-label="Next chart">›</button>
+                  </div>
+                </div>
+                <div id="homeChart" class="chart-box compact-chart"></div>
+              </article>
+              <article class="card home-facts-card">
+                <div class="card-heading">
+                  <div>
+                    <p class="eyebrow">Fun facts</p>
+                    <h3>Season highlights</h3>
+                  </div>
+                </div>
+                <div id="publicFacts" class="fact-list"></div>
+              </article>
+            </div>
+          </section>
+
+          <section id="contactSection" class="section-block contact-section">
+            <article class="contact-card">
+              <div>
+                <p class="eyebrow">Contact us</p>
+                <h2>Something weird happened?</h2>
+                <p>
+                  Missing player, score dispute, odd scoring moment, or feature request? Send it to the table admin.
+                </p>
+                <div class="inline-actions">
+                  <a id="contactEmailLink" class="ghost-button" href="mailto:hicham.dahmou@isc.cnrs.fr">Email the admin</a>
+                  <a class="ghost-button" href="/app/terms" data-route="/terms">Terms of use</a>
+                </div>
+              </div>
+              <form id="contactForm" class="contact-form">
+                <label>Subject<input id="contactSubject" value="Foosball Hub question" /></label>
+                <label>Message<textarea id="contactBody" rows="4" placeholder="What should the admin know?"></textarea></label>
+                <button class="primary-button" type="submit">Open email</button>
+              </form>
+            </article>
+          </section>
+        </section>
+
+        <section id="recordPage" class="page-view hidden">
+          <section class="record-header">
+            <div>
+              <p class="eyebrow">Add game</p>
+              <h1>Top-down table recorder</h1>
+              <p>Pick four players first. Once the match starts, the full table opens and every tap stays focused on scoring.</p>
+            </div>
+            <a class="ghost-button" href="/app" data-route="/">Back home</a>
+            <div class="record-progress" aria-label="Recorder flow">
+              <span data-step="1">Pick four</span>
+              <span data-step="2">Balance</span>
+              <span data-step="3">Tap face</span>
+              <span data-step="4">Save</span>
+            </div>
+          </section>
+
+          <div id="recorderMessage" class="message hidden" role="status"></div>
+          <div id="recordLocked" class="card locked-card hidden">
+            <div class="lock-icon">🔒</div>
+            <h3>Game recording is private.</h3>
+            <p>Sign in to register games and attach them to your player account.</p>
+            <button id="recordLoginButton" class="primary-button" type="button">Sign in</button>
+          </div>
+          <div id="draftBanner" class="message info hidden">
+            <strong>Unfinished game found.</strong>
+            <span>Resume it or clear the table.</span>
+            <div class="inline-actions">
+              <button id="resumeDraftButton" type="button" class="primary-button small">Resume</button>
+              <button id="discardDraftButton" type="button" class="ghost-button small">Discard</button>
+            </div>
+          </div>
+
+          <div class="record-layout">
+            <aside id="setupCard" class="card setup-card">
+              <div class="card-heading">
+                <div>
+                  <p class="eyebrow">Setup</p>
+                  <h3>Set the table</h3>
+                </div>
+                <button id="balanceTeamsButton" class="ghost-button" type="button">Balanced shuffle</button>
+              </div>
+
+              <div class="setup-controls setup-controls-record">
+                <label>
+                  Game type
+                  <select id="gameTypeSelect">
+                    <option value="0">Free game</option>
+                    <option value="1">Strict to 10+</option>
+                  </select>
+                </label>
+              </div>
+
+              <div class="setup-helper">
+                <strong>Build the table</strong>
+                <span>Tap a slot to open the roster. Blue is the top row, red is the bottom row.</span>
+              </div>
+
+              <div class="setup-move-row" aria-label="Quick setup moves">
+                <button id="switchTeamsSetupButton" class="ghost-button small" type="button">Switch teams</button>
+              </div>
+              <div id="setupAssignments" class="setup-assignments" aria-live="polite"></div>
+
+              <div id="balanceExplanation" class="balance-explanation hidden"></div>
+              <button id="startGameButton" class="primary-button full-width" type="button">Start recording</button>
+            </aside>
+
+            <section id="tableStage" class="table-stage hidden" aria-live="polite">
+              <div class="score-strip">
+                <div class="score-chip red-score"><span>Red</span><strong id="redScore">0</strong></div>
+                <div class="score-chip timer-chip"><span id="liveGameType">Preview</span><strong id="liveClock">00:00</strong><small id="scoreTargetLabel">Free scoring</small></div>
+                <div class="score-chip blue-score"><span>Blue</span><strong id="blueScore">0</strong></div>
+              </div>
+
+              <div id="foosballTable" class="foosball-table preview-mode">
+                <div class="field-markings" aria-hidden="true">
+                  <span class="center-stripe"></span>
+                  <span class="center-circle"></span>
+                </div>
+                <div class="table-rail-label blue-side-label">Blue players</div>
+                <div class="table-rail-label red-side-label">Red players</div>
+                <div class="table-rods" aria-hidden="true">
+                  <span class="rod red rod-r1"><i class="foosman" style="--p:50%"></i></span>
+                  <span class="rod red rod-r2"><i class="foosman" style="--p:38%"></i><i class="foosman" style="--p:62%"></i></span>
+                  <span class="rod blue rod-b3"><i class="foosman" style="--p:28%"></i><i class="foosman" style="--p:50%"></i><i class="foosman" style="--p:72%"></i></span>
+                  <span class="rod red rod-r5"><i class="foosman" style="--p:18%"></i><i class="foosman" style="--p:34%"></i><i class="foosman" style="--p:50%"></i><i class="foosman" style="--p:66%"></i><i class="foosman" style="--p:82%"></i></span>
+                  <span class="rod blue rod-b5"><i class="foosman" style="--p:18%"></i><i class="foosman" style="--p:34%"></i><i class="foosman" style="--p:50%"></i><i class="foosman" style="--p:66%"></i><i class="foosman" style="--p:82%"></i></span>
+                  <span class="rod red rod-r3"><i class="foosman" style="--p:28%"></i><i class="foosman" style="--p:50%"></i><i class="foosman" style="--p:72%"></i></span>
+                  <span class="rod blue rod-b2"><i class="foosman" style="--p:38%"></i><i class="foosman" style="--p:62%"></i></span>
+                  <span class="rod blue rod-b1"><i class="foosman" style="--p:50%"></i></span>
+                </div>
+                <div id="tablePlayers" class="table-players"></div>
+                <div id="tableActionPopover" class="table-action-popover hidden" aria-live="polite"></div>
+              </div>
+
+              <div id="strictStopNotice" class="message success hidden">Strict game complete. The table stops at 10 or more.</div>
+
+              <div id="liveControls" class="live-controls hidden">
+                <div id="playerActionSheet" class="player-action-sheet hidden">
+                  <div class="selected-player-card">
+                    <div>
+                      <span>Selected player</span>
+                      <strong id="selectedPlayerLabel">Tap a face</strong>
+                    </div>
+                    <button id="clearSelectedPlayerButton" type="button" class="ghost-button small" aria-label="Close action choices">×</button>
+                  </div>
+                  <div id="actionDeck" class="action-deck"></div>
+                </div>
+                <div id="selectPlayerHint" class="select-player-hint">Tap a player face to show scoring options.</div>
+                <div class="swap-row">
+                  <button id="swapRedButton" class="ghost-button" type="button">Swap red roles</button>
+                  <button id="swapBlueButton" class="ghost-button" type="button">Swap blue roles</button>
+                </div>
+                <div class="recorder-actions sticky-actions">
+                  <button id="pauseGameButton" class="ghost-button" type="button">Stop clock</button>
+                  <button id="resumeGameButton" class="primary-button hidden" type="button">Resume</button>
+                  <button id="undoButton" class="ghost-button" type="button">Undo</button>
+                  <button id="cancelGameButton" class="danger-button" type="button">Cancel</button>
+                  <button id="saveGameButton" class="primary-button" type="button">Save</button>
+                </div>
+                <details class="action-log" open>
+                  <summary><span id="actionCount">0 actions</span></summary>
+                  <ol id="actionList"></ol>
+                </details>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <section id="statsPage" class="page-view hidden">
+          <section class="stats-header">
+            <div>
+              <p class="eyebrow">Signed-in players</p>
+              <h1>Stats room</h1>
+              <p>Start with the league view, then drill into a player when you need the details.</p>
+            </div>
+            <div class="season-picker stats-season-picker">
+              <label for="statsSeasonSelect">Season</label>
+              <select id="statsSeasonSelect"></select>
+            </div>
+          </section>
+
+          <div id="privateStatsMessage" class="message hidden" role="status"></div>
+
+          <div id="privateLocked" class="card locked-card">
+            <div class="lock-icon">🔒</div>
+            <h3>Player-level stats are private.</h3>
+            <p>Sign in to see leaderboards, profiles, partnership networks, and detailed match receipts.</p>
+            <button id="lockedLoginButton" class="primary-button" type="button">Sign in</button>
+          </div>
+
+          <div id="privateDashboard" class="stats-dashboard hidden">
+            <nav class="stats-tabs" aria-label="Stats views">
+              <a href="/app/stats/global" data-route="/stats/global" data-stats-tab-link="global">Global league</a>
+              <a href="/app/stats/player" data-route="/stats/player" data-stats-tab-link="player">Player profile</a>
+            </nav>
+            <section id="globalStatsSection" class="stats-section stats-panel" data-stats-panel="global">
+              <div class="subsection-heading">
+                <div>
+                  <p class="eyebrow">Global</p>
+                  <h2>League overview</h2>
+                </div>
+                <span id="leaderboardCount" class="subtle"></span>
+              </div>
+
+              <nav class="global-subtabs" aria-label="Global stats sections">
+                <button type="button" class="active" data-global-tab="leaderboard">Rankings</button>
+                <button type="button" data-global-tab="registrations">Match reporters</button>
+                <button type="button" data-global-tab="network">Partnerships</button>
+                <button type="button" data-global-tab="contributions">Player form</button>
+                <button type="button" data-global-tab="games">Match history</button>
+              </nav>
+
+              <div class="stats-subgrid global-panel-stack">
+                <article class="card leaderboard-card wide-card global-panel" data-global-panel="leaderboard">
+                  <div class="card-heading">
+                    <div><p class="eyebrow">Leaderboard</p><h3>Rank ladder</h3></div>
+                    <span class="subtle">ELO distance from the pack</span>
+                  </div>
+                  <div id="leaderboardPodium" class="leaderboard-podium"></div>
+                  <div id="leaderboardBody" class="leaderboard-list"></div>
+                </article>
+
+                <article class="card leaderboard-card wide-card global-panel hidden" data-global-panel="registrations">
+                  <div class="card-heading">
+                    <div><p class="eyebrow">Registered games</p><h3>Who logs the matches?</h3></div>
+                    <span id="registrationLeaderboardSummary" class="subtle"></span>
+                  </div>
+                  <div id="registrationLeaderboardBody" class="leaderboard-list"></div>
+                </article>
+
+                <article class="card wide-card global-panel hidden" data-global-panel="network">
+                  <div class="card-heading network-heading">
+                    <div><p class="eyebrow">Relationship network</p><h3>Who actually plays together?</h3></div>
+                    <div class="network-heading-actions">
+                      <div class="network-mode-control" role="group" aria-label="Network relationship mode">
+                        <button type="button" class="active" data-network-mode="both" aria-pressed="true">Both</button>
+                        <button type="button" data-network-mode="with" aria-pressed="false">With</button>
+                        <button type="button" data-network-mode="against" aria-pressed="false">Against</button>
+                      </div>
+                      <button id="networkFocusClear" class="ghost-button small hidden" type="button" data-network-focus-clear>Show all links</button>
+                      <span id="networkSummary" class="subtle"></span>
+                    </div>
+                  </div>
+                  <div id="partnershipNetworkChart" class="chart-box network-chart" aria-label="Relationship network chart"></div>
+                  <p id="networkHelp" class="network-help">Thicker links mean more shared games. Click a player to focus on their connections.</p>
+                </article>
+
+                <article class="card wide-card global-panel hidden" data-global-panel="contributions">
+                  <div class="card-heading"><div><p class="eyebrow">Contributions</p><h3>Form and role balance</h3></div></div>
+                  <div class="table-wrap"><table class="responsive-table sortable-table"><thead><tr><th><button type="button" data-contribution-sort="player">Player</button></th><th><button type="button" data-contribution-sort="games">Games</button></th><th><button type="button" data-contribution-sort="win_rate">Win rate</button></th><th><button type="button" data-contribution-sort="point_swing">Point swing</button></th><th><button type="button" data-contribution-sort="attack_share">Role balance</button></th><th><button type="button" data-contribution-sort="streak">Streak</button></th></tr></thead><tbody id="contributionBody"></tbody></table></div>
+                </article>
+
+                <article class="card wide-card global-panel hidden" data-global-panel="games">
+                  <div class="card-heading"><div><p class="eyebrow">History</p><h3>All games</h3></div><span id="globalGamesSummary" class="subtle"></span></div>
+                  <div id="recentGames" class="recent-games"></div>
+                  <div class="pagination-row">
+                    <button type="button" class="ghost-button small" data-global-games-page="prev">Previous</button>
+                    <span id="globalGamesPageLabel" class="subtle">Page 1</span>
+                    <button type="button" class="ghost-button small" data-global-games-page="next">Next</button>
+                  </div>
+                </article>
+              </div>
+            </section>
+
+            <section id="personalStatsSection" class="stats-section stats-panel personal-section hidden" data-stats-panel="player">
+              <div class="subsection-heading">
+                <div>
+                  <p class="eyebrow">Player</p>
+                  <h2>Specific player view</h2>
+                </div>
+              </div>
+
+              <div class="personal-grid">
+                <article class="card profile-panel wide-card">
+                  <div class="card-heading"><div><p class="eyebrow">Spotlight</p><h3>Player profile</h3></div></div>
+                  <label for="profilePlayerSelect">Choose player<select id="profilePlayerSelect"></select><small class="field-hint">Competitive players, plus your own profile.</small></label>
+                  <div id="profileCard" class="profile-card empty-state">Choose a player to inspect form and tendencies.</div>
+                  <div id="profileChart" class="chart-box small-chart"></div>
+                </article>
+                <article class="card profile-games-card wide-card">
+                  <div class="card-heading">
+                    <div><p class="eyebrow">Games</p><h3>Match log</h3></div>
+                    <span id="profileGamesSummary" class="subtle"></span>
+                  </div>
+                  <div id="profileGamesList" class="profile-games-list"></div>
+                  <div class="pagination-row">
+                    <button type="button" class="ghost-button small" data-profile-page="prev">Previous</button>
+                    <span id="profilePageLabel" class="subtle">Page 1</span>
+                    <button type="button" class="ghost-button small" data-profile-page="next">Next</button>
+                  </div>
+                </article>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <section id="settingsPage" class="page-view hidden">
+          <section class="settings-header stats-header">
+            <div>
+              <p class="eyebrow">Signed-in players</p>
+              <h1>Settings</h1>
+              <p>Manage your ranking visibility and password from one place.</p>
+            </div>
+          </section>
+
+          <div id="settingsLocked" class="card locked-card hidden">
+            <div class="lock-icon">🔒</div>
+            <h3>Settings are private.</h3>
+            <p>Sign in to update competitive mode or change your password.</p>
+            <button id="settingsLoginButton" class="primary-button" type="button">Sign in</button>
+          </div>
+
+          <div id="settingsDashboard" class="settings-dashboard hidden">
+            <div id="accountIdentity" class="account-identity"></div>
+            <div id="accountMessage" class="message hidden" role="status"></div>
+            <nav class="settings-subtabs" aria-label="Settings sections">
+              <button type="button" class="active" data-settings-tab="competitive">Competitive mode</button>
+              <button type="button" data-settings-tab="password">Password</button>
+            </nav>
+            <article class="card account-card settings-card" data-settings-panel="competitive">
+              <div class="card-heading"><div><p class="eyebrow">Ranking visibility</p><h3>Competitive mode</h3></div></div>
+              <label class="switch-row">
+                <input id="competitiveToggle" type="checkbox" />
+                <span>
+                  <strong>Competitive player</strong>
+                  <small>Show this player in ELO rankings. Turn it off for casual-only players.</small>
+                </span>
+              </label>
+            </article>
+            <article class="card account-card settings-card hidden" data-settings-panel="password">
+              <div class="card-heading"><div><p class="eyebrow">Account security</p><h3>Change password</h3></div></div>
+              <form id="passwordForm" class="password-form">
+                <label>Current password<input id="currentPasswordInput" type="password" autocomplete="current-password" required /></label>
+                <label>New password<input id="newPasswordInput" type="password" autocomplete="new-password" minlength="6" required /></label>
+                <label>Confirm new password<input id="confirmPasswordInput" type="password" autocomplete="new-password" minlength="6" required /></label>
+                <button id="passwordSubmitButton" class="primary-button full-width" type="submit">Change password</button>
+              </form>
+            </article>
+          </div>
+        </section>
+
+
+        <section id="adminPage" class="page-view hidden">
+          <section class="settings-header stats-header">
+            <div>
+              <p class="eyebrow">Admin</p>
+              <h1>Table controls</h1>
+              <p>Add players, start new seasons, reset passwords, and run maintenance from one place.</p>
+            </div>
+          </section>
+
+          <div id="adminLocked" class="card locked-card hidden">
+            <div class="lock-icon">🔒</div>
+            <h3>Admin access required.</h3>
+            <p>Sign in with an admin account to manage players, seasons, and games.</p>
+            <div id="adminLockedMessage" class="message hidden" role="status"></div>
+            <button id="adminLoginButton" class="primary-button" type="button">Sign in</button>
+          </div>
+
+          <div id="adminDashboard" class="admin-dashboard hidden">
+            <div id="adminMessage" class="message hidden" role="status"></div>
+            <nav class="settings-subtabs admin-subtabs" aria-label="Admin sections">
+              <button type="button" class="active" data-admin-tab="players">Players</button>
+              <button type="button" data-admin-tab="seasons">Seasons</button>
+              <button type="button" data-admin-tab="maintenance">Games</button>
+            </nav>
+
+            <section class="admin-panel" data-admin-panel="players">
+              <div class="subsection-heading">
+                <div>
+                  <p class="eyebrow">Player management</p>
+                  <h2>Accounts</h2>
+                </div>
+                <span class="section-pill">Create, reset, promote</span>
+              </div>
+              <div class="admin-grid admin-grid-accounts">
+                <article class="card admin-card">
+                  <div class="card-heading"><div><p class="eyebrow">New account</p><h3>Add player</h3></div></div>
+                  <form id="adminCreatePlayerForm" class="admin-form">
+                    <label>Username<input id="adminPlayerUsername" maxlength="255" autocomplete="off" required /></label>
+                    <label>Initial password<input id="adminPlayerPassword" type="password" minlength="6" autocomplete="new-password" required /></label>
+                    <label class="switch-row compact"><input id="adminPlayerCompetitive" type="checkbox" /><span><strong>Competitive</strong><small>Show in rankings.</small></span></label>
+                    <label class="switch-row compact"><input id="adminPlayerAdmin" type="checkbox" /><span><strong>Admin</strong><small>Can open this page.</small></span></label>
+                    <button id="adminCreatePlayerButton" class="primary-button full-width" type="submit">Create player</button>
+                  </form>
+                </article>
+
+                <article class="card admin-card admin-card-main">
+                  <div class="card-heading"><div><p class="eyebrow">Existing accounts</p><h3>Players</h3></div><span class="subtle">Reset passwords, delete players, or grant admin access.</span></div>
+                  <div class="table-wrap"><table class="responsive-table"><thead><tr><th>Player</th><th>Mode</th><th>Role</th><th>Actions</th></tr></thead><tbody id="adminPlayersBody"></tbody></table></div>
+                  <div class="pagination-row admin-pagination-row">
+                    <button type="button" class="ghost-button small" data-admin-players-page="prev">Previous</button>
+                    <span id="adminPlayersPageLabel" class="subtle">Page 1 of 1</span>
+                    <button type="button" class="ghost-button small" data-admin-players-page="next">Next</button>
+                  </div>
+                  <div id="adminResetPasswordOutput" class="message info hidden">
+                    <label>New initial password<textarea id="adminResetPasswordValue" rows="2" readonly></textarea></label>
+                  </div>
+                </article>
+              </div>
+            </section>
+
+            <section class="admin-panel hidden" data-admin-panel="seasons">
+              <div class="subsection-heading">
+                <div>
+                  <p class="eyebrow">Season management</p>
+                  <h2>Seasons</h2>
+                </div>
+                <span class="section-pill">Schedule ranking windows</span>
+              </div>
+              <div class="admin-grid">
+                <article class="card admin-card">
+                  <div class="card-heading"><div><p class="eyebrow">New season</p><h3>Start a season</h3></div></div>
+                  <form id="adminCreateSeasonForm" class="admin-form">
+                    <label>Start date<input id="adminSeasonStartDate" type="date" required /></label>
+                    <button id="adminCreateSeasonButton" class="primary-button full-width" type="submit">Create season</button>
+                  </form>
+                </article>
+
+                <article class="card admin-card admin-card-main">
+                  <div class="card-heading"><div><p class="eyebrow">Timeline</p><h3>Season history</h3></div></div>
+                  <div id="adminSeasonList" class="admin-list"></div>
+                </article>
+              </div>
+            </section>
+
+            <section class="admin-panel hidden" data-admin-panel="maintenance">
+              <div class="subsection-heading">
+                <div>
+                  <p class="eyebrow">Maintenance</p>
+                  <h2>Games</h2>
+                </div>
+                <span class="section-pill">Correct mistaken entries</span>
+              </div>
+              <article class="card admin-card admin-maintenance-card">
+                <div class="card-heading"><div><p class="eyebrow">Game records</p><h3>Delete game</h3></div><span class="subtle">Remove a mistaken entry by ID.</span></div>
+                <form id="adminDeleteGameForm" class="admin-form inline-admin-form">
+                  <label>Game ID<input id="adminDeleteGameId" type="number" min="1" inputmode="numeric" required /></label>
+                  <button id="adminDeleteGameButton" class="danger-button" type="submit">Delete game</button>
+                </form>
+              </article>
+            </section>
+          </div>
+        </section>
+
+        <section id="termsPage" class="page-view hidden">
+          <section class="stats-header terms-header">
+            <div>
+              <p class="eyebrow">Legal</p>
+              <h1>Terms of Use</h1>
+              <p>Last updated: 7 April 2025</p>
+            </div>
+            <a class="ghost-button" href="/app" data-route="/">Back home</a>
+          </section>
+
+          <article class="card terms-card">
+            <section class="terms-section">
+              <h2>1. Service Overview</h2>
+              <p>
+                ISC Foosball Rank, also presented as Foosball Hub, is an informal, free-of-charge service for recording
+                foosball matches and displaying social rankings and statistics within the ISC foosball community. It is
+                provided on a best-effort basis for community use and is not intended for any commercial, financial,
+                employment, disciplinary, or official decision-making purpose.
+              </p>
+            </section>
+
+            <section class="terms-section">
+              <h2>2. Acceptance and Eligibility</h2>
+              <p>
+                By accessing or using the application or associated website, you agree to these Terms of Use. If you do
+                not agree, do not use the service. You must only create, use, or submit information for accounts and
+                players who have agreed to participate in the service and to the processing of their foosball-related
+                data.
+              </p>
+            </section>
+
+            <section class="terms-section">
+              <h2>3. User Responsibilities</h2>
+              <p>
+                You are responsible for the information you submit. You agree to provide accurate match information to
+                the best of your knowledge, avoid impersonation, respect other players, keep passwords confidential, and
+                avoid entering sensitive personal information. Do not use the service in a way that disrupts the service,
+                infringes the rights of others, or violates applicable law.
+              </p>
+            </section>
+
+            <section class="terms-section">
+              <h2>4. Administration and Moderation</h2>
+              <p>
+                Administrators may correct obvious errors, delete mistaken game records, reset passwords, deactivate
+                accounts, or restrict access when needed to operate the service, protect users, or preserve data
+                integrity. Deactivated players may no longer appear in active player lists, while historical match records
+                may be retained with names hidden where needed to keep rankings and match history coherent.
+              </p>
+            </section>
+
+            <section class="terms-section">
+              <h2>5. Availability, Accuracy, and Liability</h2>
+              <p>
+                The service is provided "as is" and "as available". The authors and administrators try to keep it useful,
+                accessible, and reasonably accurate, but they do not guarantee uninterrupted access, error-free operation,
+                permanent data retention, or the accuracy of rankings, statistics, or match records. To the maximum extent
+                permitted by applicable law, the authors and administrators are not liable for indirect losses, lost data,
+                unavailable service, inaccurate entries, or user misuse of the service.
+              </p>
+            </section>
+
+            <section class="terms-section">
+              <h2>6. Intellectual Property</h2>
+              <p>
+                The application, website design, text, logos, and other protected content belong to their respective
+                authors or right holders. You may use the service for its intended community purpose, but no other right
+                is granted. You must not copy, redistribute, or reuse protected content outside the service without prior
+                permission, except where permitted by law.
+              </p>
+            </section>
+
+            <section class="terms-section">
+              <h2>7. Personal Data</h2>
+              <p>
+                The service may process usernames or player names, password hashes, foosball match data, rankings,
+                account settings, email addresses when you contact the administrator, and limited technical or telemetry
+                data needed to operate and secure the service. This data is used to provide accounts, record games,
+                calculate rankings and statistics, maintain security, handle support requests, improve the service, and,
+                where appropriate, support non-commercial scientific or community analysis using aggregated or
+                pseudonymized data when reasonably possible.
+              </p>
+              <p>
+                Personal data is not sold and is not collected for commercial advertising. The service may be hosted on
+                third-party infrastructure selected by the maintainers, so users should not enter confidential or
+                sensitive information. Data may be retained while the service operates, unless deletion or correction is
+                requested and applicable law requires it. Some historical match data may be kept after account
+                deactivation when needed for score history and ranking integrity, with names hidden where appropriate.
+              </p>
+              <p>
+                Under the GDPR, you may request access, correction, deletion, restriction, or objection to the processing
+                of your personal data where these rights apply. To exercise these rights, contact
+                <a href="mailto:hicham.dahmou@isc.cnrs.fr">hicham.dahmou@isc.cnrs.fr</a>. You may also lodge a complaint
+                with the competent data protection authority, including the CNIL in France.
+              </p>
+            </section>
+
+            <section class="terms-section">
+              <h2>8. Changes to the Service or Terms</h2>
+              <p>
+                The service and these Terms of Use may be changed, suspended, or discontinued at any time. Updated terms
+                apply from the date they are published in the application or on the associated website.
+              </p>
+            </section>
+
+            <section class="terms-section">
+              <h2>9. Governing Law</h2>
+              <p>
+                These Terms of Use are governed by French law, subject to any mandatory rules that may apply. Any dispute
+                will be submitted to the competent courts determined under applicable law.
+              </p>
+            </section>
+
+            <section class="terms-section">
+              <h2>10. Contact</h2>
+              <p>
+                For questions about these Terms of Use or personal data, contact
+                <a href="mailto:hicham.dahmou@isc.cnrs.fr">hicham.dahmou@isc.cnrs.fr</a>.
+              </p>
+            </section>
+          </article>
+        </section>
+      </main>
+    </div>
+
+    <div id="loginModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
+      <div class="modal-card">
+        <button id="closeLoginButton" class="modal-close" type="button" aria-label="Close sign-in dialog">×</button>
+        <p class="eyebrow">Private stats</p>
+        <h2 id="loginTitle">Sign in</h2>
+        <p class="modal-copy">Use your foosball player account to unlock named rankings and profile stats.</p>
+        <form id="loginForm" class="login-form">
+          <label>Username<input id="loginUsername" autocomplete="username" required /></label>
+          <label>Password<input id="loginPassword" type="password" autocomplete="current-password" required /></label>
+          <div id="loginMessage" class="message hidden" role="status"></div>
+          <button id="loginSubmitButton" class="primary-button full-width" type="submit">Sign in</button>
+        </form>
+      </div>
+    </div>
+
+    <div id="toastStack" class="toast-stack" aria-live="polite" aria-atomic="true"></div>
+
+    <div id="setupPlayerModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="setupPlayerPickerTitle">
+      <div class="modal-card setup-picker-modal-card">
+        <button id="closeSetupPlayerModalButton" class="modal-close" type="button" data-setup-picker-close aria-label="Close player picker">×</button>
+        <p class="eyebrow">Set the table</p>
+        <h2 id="setupPlayerPickerTitle">Choose player</h2>
+        <p id="setupPlayerPickerCopy" class="modal-copy">Players are sorted by current-season games. Choosing someone already on the table swaps the two slots.</p>
+        <div id="setupPlayerPickerContent" class="setup-roster-list setup-roster-list-modal"></div>
+      </div>
+    </div>
+
+    <div id="gameDetailModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="gameDetailTitle">
+      <div class="modal-card detail-modal-card">
+        <button id="closeGameDetailButton" class="modal-close" type="button" aria-label="Close game details">×</button>
+        <p class="eyebrow">Game details</p>
+        <h2 id="gameDetailTitle">Match details</h2>
+        <div id="gameDetailContent" class="game-detail-content"></div>
+      </div>
+    </div>
+  </body>
+</html>

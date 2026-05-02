@@ -1,29 +1,37 @@
 from __future__ import annotations
 
 from collections import Counter
-from datetime import datetime
 from typing import Any
 
 from psycopg2.pool import SimpleConnectionPool
 
-from app.modules.cache.service import Service as CacheService
 from app.modules.games.elo import build_updated_elo_scores
+from app.modules.games.encoder import validate_live_actions
 from app.modules.games.errors import InvalidMessageError, NotFoundError
 from app.modules.games.parser import parse_game_string
 from app.modules.games.repository import Repository
 from app.modules.seasons.repository import get_selected_season, season_contains_datetime
 
 
+REDACTED_PLAYER_NAME = "REDACTED"
+
+
+def _display_username(
+    player: dict[str, Any],
+    username_key: str = "username",
+    active_key: str = "is_active",
+) -> str:
+    return str(player.get(username_key) or "") if bool(player.get(active_key, True)) else REDACTED_PLAYER_NAME
+
+
 class Service:
     def __init__(self, db_pool: SimpleConnectionPool):
         self.repository = Repository(db_pool)
-        self.cache_service = CacheService(db_pool)
 
     def close(self) -> None:
         self.repository.close()
-        self.cache_service.close()
 
-    def add_game(self, b64_message: str) -> int:
+    def add_game(self, b64_message: str, registered_by_player_id: int | None = None) -> int:
         lock_acquired = False
 
         try:
@@ -38,6 +46,11 @@ class Service:
                 raise InvalidMessageError("Game message does not contain any actions")
 
             action_types = self.repository.load_action_types()
+            validate_live_actions(
+                game_type=int(parsed_game["game_type"]),
+                actions=game_actions,
+                enforce_strict_completion=True,
+            )
             red_score, blue_score = self._calculate_scores(game_actions, action_types)
             game_date = parsed_game["game_date"]
             latest_season = get_selected_season(self.repository)
@@ -51,7 +64,8 @@ class Service:
                 season_id=latest_season["id"],
                 red_score=red_score,
                 blue_score=blue_score,
-                game_duration=game_actions[-1]["offset_time"],
+                game_duration=parsed_game.get("game_duration") or game_actions[-1]["offset_time"],
+                registered_by_player_id=registered_by_player_id,
             )
             player_game_ids = self.repository.insert_player_game_entries(
                 game_id=game_id,
@@ -77,7 +91,6 @@ class Service:
             self.repository.update_player_game_elo_scores(updated_elo_scores)
             self.repository.commit()
 
-            self._invalidate_cache_from_date(game_date)
             return game_id
         except Exception:
             self.repository.rollback()
@@ -96,8 +109,8 @@ class Service:
             raise NotFoundError("Game not found")
 
         try:
-            self.repository.delete_game(game_id)
             self.repository.unlink_messages_for_game(game_id)
+            self.repository.delete_game(game_id)
             updated_elo_scores = build_updated_elo_scores(
                 repository=self.repository,
                 season_id=game_context["fk_season"],
@@ -105,7 +118,6 @@ class Service:
             )
             self.repository.update_player_game_elo_scores(updated_elo_scores)
             self.repository.commit()
-            self._invalidate_cache_from_date(game_context["start_time"])
         except Exception:
             self.repository.rollback()
             raise
@@ -119,15 +131,79 @@ class Service:
         teams = self._organize_players_by_team(players)
         actions = self.repository.get_game_actions(game_id)
 
+        position_state: dict[str, dict[str, dict[str, Any]]] = {"red": {}, "blue": {}}
+        for player in players:
+            side = player["side"]
+            position = player.get("initial_position") or "attack"
+            position_state.setdefault(side, {})[position] = {
+                "player_id": player["player_id"],
+                "username": _display_username(player),
+                "position": position,
+            }
+
+        def snapshot_positions() -> dict[str, dict[str, dict[str, Any] | None]]:
+            return {
+                side: {
+                    position: (
+                        dict(position_state.get(side, {}).get(position))
+                        if position_state.get(side, {}).get(position)
+                        else None
+                    )
+                    for position in ("attack", "defense")
+                }
+                for side in ("red", "blue")
+            }
+
+        def swap_side(side: str) -> None:
+            side_positions = position_state.setdefault(side, {})
+            side_positions["attack"], side_positions["defense"] = (
+                side_positions.get("defense"),
+                side_positions.get("attack"),
+            )
+            for position in ("attack", "defense"):
+                if side_positions.get(position):
+                    side_positions[position]["position"] = position
+
+        def current_position_for(player_id: int, side: str, fallback: str | None) -> str:
+            for position in ("attack", "defense"):
+                occupant = position_state.get(side, {}).get(position)
+                if occupant and occupant.get("player_id") == player_id:
+                    return position
+            return fallback or ""
+
         timeline = []
         for action in actions:
+            action_type = action["action_type"]
+            side = action["side"]
+            if action_type == "swap_players":
+                swap_side(side)
+                timeline.append(
+                    {
+                        "time": action["offset_time"],
+                        "action_type": action_type,
+                        "player_id": None,
+                        "player_username": None,
+                        "side": side,
+                        "position": None,
+                        "positions": snapshot_positions(),
+                    }
+                )
+                continue
+
+            actor_position = current_position_for(
+                int(action.get("player_id") or 0),
+                side,
+                action.get("position"),
+            )
             timeline.append(
                 {
                     "time": action["offset_time"],
-                    "action_type": action["action_type"],
-                    "player_username": action["username"],
-                    "side": action["side"],
-                    "position": action["position"] or "",
+                    "action_type": action_type,
+                    "player_id": action.get("player_id"),
+                    "player_username": _display_username(action),
+                    "side": side,
+                    "position": actor_position,
+                    "positions": snapshot_positions(),
                 }
             )
 
@@ -143,17 +219,13 @@ class Service:
         }
 
     def get_game_summary(self, game_id: int) -> dict[str, Any] | None:
-        cached_summary = self.cache_service.get_cached_game_summary(game_id)
-        if cached_summary is not None:
-            return cached_summary
-
         game_info = self.repository.get_game_basic_info(game_id)
         if not game_info:
             return None
 
         players = self.repository.get_players_by_game(game_id)
         teams = self._organize_players_by_team(players, include_action_frequencies=True)
-        summary = {
+        return {
             "game_id": game_info["id"],
             "date": game_info["start_time"],
             "game_type": game_info["game_type"],
@@ -163,13 +235,6 @@ class Service:
             "red_team": teams["red_team"],
             "blue_team": teams["blue_team"],
         }
-
-        try:
-            self.cache_service.store_game_summary(game_id, summary)
-        except Exception:
-            pass
-
-        return summary
 
     def get_all_games_summary(
         self,
@@ -188,20 +253,12 @@ class Service:
         if not game_ids:
             return []
 
-        summaries_by_game_id = self.cache_service.get_cached_game_summaries(game_ids)
-        missing_game_ids = [
-            game_id for game_id in game_ids if game_id not in summaries_by_game_id
-        ]
+        summaries_by_game_id = self._build_game_summaries(game_ids)
 
-        if missing_game_ids:
-            built_summaries = self._build_game_summaries(missing_game_ids)
-            summaries_by_game_id.update(built_summaries)
-
-            if built_summaries:
-                try:
-                    self.cache_service.store_game_summaries(built_summaries)
-                except Exception:
-                    pass
+        self._attach_game_registrants(
+            summaries_by_game_id=summaries_by_game_id,
+            registrants_by_game_id=self.repository.list_game_registrants(game_ids),
+        )
 
         return [
             summaries_by_game_id[game_id]
@@ -211,6 +268,24 @@ class Service:
 
     def list_game_ids(self) -> list[int]:
         return self.repository.list_game_ids()
+
+    def _attach_game_registrants(
+        self,
+        *,
+        summaries_by_game_id: dict[int, dict[str, Any]],
+        registrants_by_game_id: dict[int, dict[str, Any] | None],
+    ) -> None:
+        for game_id, summary in summaries_by_game_id.items():
+            if game_id in registrants_by_game_id:
+                registrant = registrants_by_game_id[game_id]
+                summary["registered_by"] = (
+                    {
+                        **registrant,
+                        "username": _display_username(registrant),
+                    }
+                    if registrant is not None
+                    else None
+                )
 
     def _calculate_scores(
         self,
@@ -284,6 +359,9 @@ class Service:
                         "fk_player_game": player_positions[actor_player_id]["player_game_id"],
                     }
                 )
+                for position_info in player_positions.values():
+                    player_game_id = position_info["player_game_id"]
+                    in_team_position_time[player_game_id].append(position_info["position"])
                 continue
 
             for player_id, position_info in player_positions.items():
@@ -318,9 +396,10 @@ class Service:
         for player in players:
             player_data = {
                 "player_id": player["player_id"],
-                "username": player["username"],
+                "username": _display_username(player),
                 "elo_score": player["elo_score"] if player["is_competitive"] else None,
                 "time_in_attack": player["time_in_attack"],
+                "initial_position": player.get("initial_position"),
             }
 
             if include_action_frequencies:
@@ -335,12 +414,6 @@ class Service:
 
         return {"red_team": red_team, "blue_team": blue_team}
 
-    def _invalidate_cache_from_date(self, from_date: datetime) -> None:
-        try:
-            self.cache_service.invalidate_cache_from_date(from_date)
-        except Exception:
-            pass
-
     def _build_position_stats(
         self,
         in_team_position_time: dict[int, list[str]],
@@ -349,6 +422,16 @@ class Service:
 
         for player_game_id, positions in in_team_position_time.items():
             total_positions = len(positions)
+            if total_positions == 0:
+                position_stats.append(
+                    {
+                        "player_game_id": player_game_id,
+                        "time_in_attack": 0.5,
+                        "time_in_defense": 0.5,
+                    }
+                )
+                continue
+
             position_counter = Counter(positions)
             position_stats.append(
                 {
@@ -400,15 +483,25 @@ class Service:
                     "red_score": row["red_final_score"],
                     "blue_score": row["blue_final_score"],
                     "duration_seconds": row["duration"],
+                    "registered_by": (
+                        {
+                            "id": row["registered_by_player_id"],
+                            "username": _display_username(row, "registered_by_username", "registered_by_is_active"),
+                            "is_competitive": bool(row.get("registered_by_is_competitive")),
+                        }
+                        if row.get("registered_by_player_id") is not None
+                        else None
+                    ),
                     "red_team": [],
                     "blue_team": [],
                 }
 
             player_summary = {
                 "player_id": row["player_id"],
-                "username": row["username"],
+                "username": _display_username(row),
                 "elo_score": row["elo_score"] if row["is_competitive"] else None,
                 "time_in_attack": row["time_in_attack"],
+                "initial_position": row.get("initial_position"),
                 "action_frequencies": action_frequencies_by_player_game.get(
                     row["player_game_id"],
                     {},

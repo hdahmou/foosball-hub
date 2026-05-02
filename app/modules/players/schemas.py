@@ -14,6 +14,7 @@ class PlayerRegistration(BaseModel):
     username: str
     is_competitive: bool
     password: str
+    is_admin: bool = False
 
 
 class PasswordUpdate(BaseModel):
@@ -49,6 +50,7 @@ class PlayerLoginResponse(BaseModel):
     id: int
     username: str
     is_competitive: bool
+    is_admin: bool = False
 
 
 class PlayerListResponse(BaseModel):
@@ -70,6 +72,7 @@ class PlayerProfileResponse(BaseModel):
                     "id": 12,
                     "username": "alice",
                     "is_competitive": True,
+                    "is_admin": False,
                 },
                 "ranking": {
                     "rank": 3,
@@ -123,7 +126,7 @@ class PlayerProfileResponse(BaseModel):
 
     player: dict[str, Any] = Field(
         ...,
-        description="Target player identity. Expected keys: id, username, is_competitive.",
+        description="Target player identity. Expected keys: id, username, is_competitive, is_admin.",
     )
     ranking: dict[str, Any] = Field(
         ...,
@@ -149,5 +152,12 @@ class PlayerProfileResponse(BaseModel):
     )
     metrics: dict[str, Any] = Field(
         ...,
-        description="Additional metrics. Expected keys: mean_slider.",
+        description=(
+            "Additional metrics. Expected keys include mean_slider, current_elo, "
+            "best_position, position_summary, and longest_win_streak."
+        ),
+    )
+    games: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description="Paginated-by-client match log rows for this player in the selected season.",
     )

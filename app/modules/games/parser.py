@@ -29,14 +29,10 @@ def base64_value(value: str) -> int:
     return sum(BASE64_CHARS.index(char) * (64**index) for index, char in enumerate(reversed(value)))
 
 
-def parse_game_actions(action_encoded: str) -> dict[str, int | str | None] | None:
+def parse_game_actions(action_encoded: str) -> dict[str, int | str | None]:
     offset_time = base64_value(action_encoded[:2])
     action_type_id = base64_value(action_encoded[2:])
     action_type = ID_ACTION_TYPE_MAP[str(action_type_id)]
-
-    if action_type["name"] in ["start_game", "end_game"]:
-        return None
-
     return {"offset_time": offset_time} | action_type
 
 
@@ -48,11 +44,22 @@ def parse_game_string(b64_message: str) -> dict[str, object]:
     }
 
     game_actions = []
+    game_duration = 0
     for action_index in range(index, len(b64_message), 3):
         action_encoded = b64_message[action_index : action_index + 3]
+        if len(action_encoded) < 3:
+            continue
+
         action = parse_game_actions(action_encoded)
-        if action:
-            game_actions.append(action)
+        action_name = action["name"]
+        if action_name == "end_game":
+            game_duration = action["offset_time"]
+            continue
+        if action_name == "start_game":
+            continue
+
+        game_duration = action["offset_time"]
+        game_actions.append(action)
 
     date_obj = datetime(
         parsed["year"],
@@ -74,4 +81,5 @@ def parse_game_string(b64_message: str) -> dict[str, object]:
         "game_date": date_obj,
         "players_initial_position": players_initial_position,
         "game_actions": game_actions,
+        "game_duration": game_duration,
     }

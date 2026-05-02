@@ -1,5 +1,8 @@
 .venv
+.uv-cache
 .env
-__pycache__
-scripts
-tests
+__pycache__/
+*.pyc
+.pytest_cache/
+runtime/postgres/
+database/bootstrap_data.sql

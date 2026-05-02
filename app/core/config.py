@@ -4,7 +4,6 @@ import logging
 import os
 import secrets
 from dataclasses import dataclass
-from functools import lru_cache
 from urllib.parse import urlparse
 
 from dotenv import load_dotenv
@@ -54,6 +53,7 @@ class Settings:
     app_client_secret_key: str
     admin_token: str
     allowed_websites: frozenset[str]
+    contact_email: str
 
     @property
     def db_params(self) -> dict[str, str]:
@@ -96,7 +96,6 @@ class Settings:
         return False
 
 
-@lru_cache(maxsize=1)
 def get_settings() -> Settings:
     allowed_websites = _parse_env_list(_require_env("ALLOWED_WEBSITES"))
     if not allowed_websites:
@@ -111,4 +110,5 @@ def get_settings() -> Settings:
         app_client_secret_key=_require_env("APP_CLIENT_SECRET_KEY"),
         admin_token=_require_env("ADMIN_TOKEN"),
         allowed_websites=allowed_websites,
+        contact_email=os.getenv("CONTACT_EMAIL", "hicham.dahmou@isc.cnrs.fr").strip() or "hicham.dahmou@isc.cnrs.fr",
     )

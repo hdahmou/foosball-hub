@@ -5,7 +5,6 @@ from typing import Any
 
 from psycopg2.pool import SimpleConnectionPool
 
-from app.modules.cache.service import Service as CacheService
 from app.modules.games.elo import build_updated_elo_scores
 from app.modules.seasons.errors import ValidationError
 from app.modules.seasons.repository import Repository
@@ -14,11 +13,9 @@ from app.modules.seasons.repository import Repository
 class Service:
     def __init__(self, db_pool: SimpleConnectionPool):
         self.repository = Repository(db_pool)
-        self.cache_service = CacheService(db_pool)
 
     def close(self) -> None:
         self.repository.close()
-        self.cache_service.close()
 
     def list_seasons(self) -> list[dict[str, Any]]:
         return self.repository.list_seasons()
@@ -61,8 +58,6 @@ class Service:
 
             self.repository.commit()
 
-            if earliest_game_start is not None:
-                self._invalidate_cache_from_date(earliest_game_start)
 
             return created_season
         except Exception:
@@ -75,9 +70,3 @@ class Service:
                     self.repository.commit()
                 except Exception:
                     self.repository.rollback()
-
-    def _invalidate_cache_from_date(self, from_date) -> None:
-        try:
-            self.cache_service.invalidate_cache_from_date(from_date)
-        except Exception:
-            pass

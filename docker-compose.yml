@@ -1,0 +1,37 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${DB_NAME:-foosball}
+      POSTGRES_USER: ${DB_USER:-foosball}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-foosball_dev_password}
+    volumes:
+      - ./runtime/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_NAME: ${DB_NAME:-foosball}
+      DB_USER: ${DB_USER:-foosball}
+      DB_PASSWORD: ${DB_PASSWORD:-foosball_dev_password}
+      DB_HOST: db
+      DB_PORT: "5432"
+      APP_CLIENT_SECRET_KEY: ${APP_CLIENT_SECRET_KEY:?APP_CLIENT_SECRET_KEY is required}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?ADMIN_TOKEN is required}
+      ALLOWED_WEBSITES: ${ALLOWED_WEBSITES:-http://localhost:5000,http://127.0.0.1:5000}
+      CONTACT_EMAIL: ${CONTACT_EMAIL:-hicham.dahmou@isc.cnrs.fr}
+      SCHEMA_SQL: /app/database/sql_db_creation.sql
+      BOOTSTRAP_DATA_SQL: /app/database/bootstrap_data.sql
+      PORT: "5000"
+    ports:
+      - "5000:5000"

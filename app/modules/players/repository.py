@@ -16,7 +16,7 @@ class Repository(SeasonRepositoryMixin):
         try:
             cursor.execute(
                 """
-                SELECT id, username, is_competitive
+                SELECT id, username, is_competitive, is_admin
                 FROM player
                 WHERE id = %s AND is_active = true
                 """,
@@ -30,7 +30,7 @@ class Repository(SeasonRepositoryMixin):
         cursor = self.dict_cursor()
         try:
             cursor.execute(
-                "SELECT id, username FROM player WHERE is_active = true ORDER BY username ASC"
+                "SELECT id, username, is_competitive, is_admin FROM player WHERE is_active = true ORDER BY username ASC"
             )
             return cursor.fetchall()
         finally:
@@ -67,6 +67,26 @@ class Repository(SeasonRepositoryMixin):
                 (season_id,),
             )
             return cursor.fetchall()
+        finally:
+            cursor.close()
+
+    def get_player_current_elo(self, player_id: int, season_id: int) -> float | None:
+        cursor = self.dict_cursor()
+        try:
+            cursor.execute(
+                """
+                SELECT pg.elo_score
+                FROM player_game pg
+                JOIN game g ON pg.fk_game = g.id
+                WHERE pg.fk_player = %s
+                AND g.fk_season = %s
+                ORDER BY g.start_time DESC, g.id DESC
+                LIMIT 1
+                """,
+                (player_id, season_id),
+            )
+            result = cursor.fetchone()
+            return float(result["elo_score"]) if result and result["elo_score"] is not None else None
         finally:
             cursor.close()
 
@@ -122,6 +142,10 @@ class Repository(SeasonRepositoryMixin):
                 SELECT
                     g.id AS game_id,
                     g.start_time,
+                    gt.name AS game_type,
+                    g.game_duration AS duration_seconds,
+                    pg_target.side,
+                    pg_target.initial_position,
                     CASE
                         WHEN pg_target.side = 'red' THEN g.red_final_score
                         ELSE g.blue_final_score
@@ -134,10 +158,13 @@ class Repository(SeasonRepositoryMixin):
                     pg_target.time_in_attack,
                     teammate.id AS teammate_id,
                     teammate.username AS teammate_username,
+                    teammate.is_active AS teammate_is_active,
                     opponent.id AS opponent_id,
-                    opponent.username AS opponent_username
+                    opponent.username AS opponent_username,
+                    opponent.is_active AS opponent_is_active
                 FROM player_game pg_target
                 JOIN game g ON pg_target.fk_game = g.id
+                JOIN game_type gt ON g.fk_game_type = gt.id
                 JOIN player_game pg_teammate
                     ON pg_teammate.fk_game = pg_target.fk_game
                     AND pg_teammate.side = pg_target.side
@@ -170,21 +197,37 @@ class Repository(SeasonRepositoryMixin):
         finally:
             cursor.close()
 
+    def get_active_player_status(self, player_id: int) -> dict[str, Any] | None:
+        cursor = self.dict_cursor()
+        try:
+            cursor.execute(
+                """
+                SELECT id, username, is_admin
+                FROM player
+                WHERE id = %s AND is_active = true
+                """,
+                (player_id,),
+            )
+            return cursor.fetchone()
+        finally:
+            cursor.close()
+
     def create_player(
         self,
         username: str,
         is_competitive: bool,
         password_hash: str,
+        is_admin: bool = False,
     ) -> int:
         cursor = self.dict_cursor()
         try:
             cursor.execute(
                 """
-                INSERT INTO player (username, is_competitive, is_active, password_hash)
-                VALUES (%s, %s, %s, %s)
+                INSERT INTO player (username, is_competitive, is_admin, is_active, password_hash)
+                VALUES (%s, %s, %s, %s, %s)
                 RETURNING id
                 """,
-                (username, is_competitive, True, password_hash),
+                (username, is_competitive, is_admin, True, password_hash),
             )
             return cursor.fetchone()["id"]
         finally:
@@ -195,7 +238,7 @@ class Repository(SeasonRepositoryMixin):
         try:
             cursor.execute(
                 """
-                SELECT id, username, is_competitive, password_hash
+                SELECT id, username, is_competitive, is_admin, password_hash
                 FROM player
                 WHERE LOWER(username) = %s AND is_active = true
                 """,
@@ -242,6 +285,37 @@ class Repository(SeasonRepositoryMixin):
                 (is_competitive, player_id),
             )
             return cursor.rowcount > 0
+        finally:
+            cursor.close()
+
+    def update_admin_status(self, player_id: int, is_admin: bool) -> bool:
+        cursor = self.cursor()
+        try:
+            cursor.execute(
+                "UPDATE player SET is_admin = %s WHERE id = %s AND is_active = true",
+                (is_admin, player_id),
+            )
+            return cursor.rowcount > 0
+        finally:
+            cursor.close()
+
+    def deactivate_player(self, player_id: int) -> bool:
+        cursor = self.cursor()
+        try:
+            cursor.execute(
+                "UPDATE player SET is_active = false WHERE id = %s AND is_active = true",
+                (player_id,),
+            )
+            return cursor.rowcount > 0
+        finally:
+            cursor.close()
+
+    def count_active_admins(self) -> int:
+        cursor = self.dict_cursor()
+        try:
+            cursor.execute("SELECT COUNT(*) AS count FROM player WHERE is_active = true AND is_admin = true")
+            result = cursor.fetchone()
+            return int(result["count"] if result else 0)
         finally:
             cursor.close()
 

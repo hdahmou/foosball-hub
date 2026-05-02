@@ -20,9 +20,11 @@ class MessageResponse(BaseModel):
 class TimelineActionResponse(BaseModel):
     time: int
     action_type: str
+    player_id: int | None = None
     player_username: str
     side: str
     position: str
+    positions: dict[str, dict[str, dict | None]] | None = None
 
 
 class GamePlayerResponse(BaseModel):
@@ -30,6 +32,7 @@ class GamePlayerResponse(BaseModel):
     username: str
     elo_score: float | None = None
     time_in_attack: float
+    initial_position: str | None = None
     action_frequencies: dict[str, dict[str, int]] | None = None
 
 

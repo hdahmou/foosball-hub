@@ -1,14 +1,18 @@
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
-from app.api.router import api_router
+from app.admin.router import router as admin_router
 from app.api.dependencies import docs_admin_required
 from app.core.config import get_settings
 from app.db.pool import create_db_pool
+from app.web_ui.router import router as web_router
 
 
 logging.basicConfig(
@@ -18,6 +22,8 @@ logging.basicConfig(
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+WEB_DIR = Path(__file__).resolve().parent / "web"
+ASSETS_DIR = WEB_DIR / "assets"
 
 
 @asynccontextmanager
@@ -36,8 +42,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="Game API",
-    description="API for managing foosball_ranking app",
+    title="Foosball Hub",
+    description="Foosball web app and admin API",
     version="0.2.0",
     lifespan=lifespan,
     docs_url=None,
@@ -52,12 +58,23 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(api_router)
+if ASSETS_DIR.exists():
+    app.mount("/assets", StaticFiles(directory=str(ASSETS_DIR)), name="web-assets")
+
+app.include_router(web_router)
+app.include_router(admin_router)
 
 
 @app.get("/", status_code=status.HTTP_200_OK)
 def health_check():
-    return {"status": "healthy"}
+    return {"status": "healthy", "web_app": "/app"}
+
+
+@app.get("/app", include_in_schema=False)
+@app.get("/app/", include_in_schema=False)
+@app.get("/app/{path:path}", include_in_schema=False)
+def web_app(path: str = ""):
+    return FileResponse(WEB_DIR / "index.html")
 
 
 @app.get("/openapi.json", include_in_schema=False)

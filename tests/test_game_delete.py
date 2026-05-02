@@ -1,0 +1,96 @@
+import unittest
+from datetime import datetime
+from pathlib import Path
+from unittest.mock import patch
+
+from app.modules.games.repository import Repository
+from app.modules.games.service import Service
+
+
+class GameDeleteTests(unittest.TestCase):
+    def test_repository_deletes_actions_before_game(self):
+        repository = Repository.__new__(Repository)
+        cursor = _RecordingCursor()
+        repository.cursor = lambda: cursor
+
+        repository.delete_game(75)
+
+        statements = [_compact_sql(statement) for statement, _ in cursor.calls]
+        self.assertEqual(len(statements), 2)
+        self.assertTrue(statements[0].startswith("DELETE FROM action"))
+        self.assertIn("FROM player_game", statements[0])
+        self.assertEqual(statements[1], "DELETE FROM game WHERE id = %s")
+        self.assertEqual(cursor.calls[0][1], (75,))
+        self.assertEqual(cursor.calls[1][1], (75,))
+        self.assertTrue(cursor.closed)
+
+    def test_service_unlinks_messages_before_deleting_game(self):
+        service = Service.__new__(Service)
+        repository = _FakeDeleteRepository()
+        service.repository = repository
+
+        with patch("app.modules.games.service.build_updated_elo_scores", return_value={303: 1012.5}):
+            service.delete_game(75)
+
+        self.assertEqual(
+            repository.events,
+            [
+                ("get_context", 75),
+                ("unlink_messages", 75),
+                ("delete_game", 75),
+                ("update_elo", {303: 1012.5}),
+                ("commit",),
+            ],
+        )
+
+    def test_schema_cascades_action_delete_from_player_game(self):
+        schema = (Path(__file__).resolve().parents[1] / "database" / "sql_db_creation.sql").read_text()
+
+        self.assertIn(
+            "constraint action_fk_player_game_fkey foreign KEY (fk_player_game) references player_game (id) on update CASCADE on delete CASCADE",
+            schema,
+        )
+
+
+class _RecordingCursor:
+    def __init__(self):
+        self.calls = []
+        self.closed = False
+
+    def execute(self, statement, params=None):
+        self.calls.append((statement, params))
+
+    def close(self):
+        self.closed = True
+
+
+class _FakeDeleteRepository:
+    def __init__(self):
+        self.events = []
+
+    def get_game_context(self, game_id):
+        self.events.append(("get_context", game_id))
+        return {"fk_season": 4, "start_time": datetime(2026, 5, 1, 12, 0)}
+
+    def unlink_messages_for_game(self, game_id):
+        self.events.append(("unlink_messages", game_id))
+
+    def delete_game(self, game_id):
+        self.events.append(("delete_game", game_id))
+
+    def update_player_game_elo_scores(self, rows):
+        self.events.append(("update_elo", rows))
+
+    def commit(self):
+        self.events.append(("commit",))
+
+    def rollback(self):
+        self.events.append(("rollback",))
+
+
+def _compact_sql(statement):
+    return " ".join(statement.split())
+
+
+if __name__ == "__main__":
+    unittest.main()

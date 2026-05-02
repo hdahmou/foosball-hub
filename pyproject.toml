@@ -1,0 +1,17 @@
+[project]
+name = "foosball-hub"
+version = "0.2.0"
+description = "Dockerized FastAPI foosball ranking app"
+requires-python = ">=3.12"
+dependencies = [
+    "bcrypt",
+    "fastapi[all]",
+    "gunicorn",
+    "numpy",
+    "psycopg2",
+    "pycryptodomex",
+    "uvicorn",
+]
+
+[tool.uv]
+package = false

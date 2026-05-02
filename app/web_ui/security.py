@@ -1,0 +1,130 @@
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import time
+from typing import Any
+
+from fastapi import Depends, HTTPException, Request, status
+
+from psycopg2.pool import SimpleConnectionPool
+
+from app.api.dependencies import get_db_pool, get_settings
+from app.core.config import Settings
+from app.modules.players.repository import Repository as PlayerRepository
+
+
+SESSION_COOKIE_NAME = "foosball_session"
+SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30
+
+
+def _b64encode(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def _b64decode(value: str) -> bytes:
+    padding = "=" * (-len(value) % 4)
+    return base64.urlsafe_b64decode(f"{value}{padding}".encode("ascii"))
+
+
+def _sign(payload: str, secret: str) -> str:
+    return _b64encode(hmac.new(secret.encode("utf-8"), payload.encode("ascii"), hashlib.sha256).digest())
+
+
+def create_session_token(user: dict[str, Any], secret: str) -> str:
+    now = int(time.time())
+    payload = {
+        "id": int(user["id"]),
+        "username": str(user["username"]),
+        "is_competitive": bool(user.get("is_competitive")),
+        "is_admin": bool(user.get("is_admin")),
+        "iat": now,
+        "exp": now + SESSION_MAX_AGE_SECONDS,
+    }
+    payload_b64 = _b64encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
+    return f"{payload_b64}.{_sign(payload_b64, secret)}"
+
+
+def parse_session_token(token: str | None, secret: str) -> dict[str, Any] | None:
+    if not token or "." not in token:
+        return None
+
+    payload_b64, signature = token.split(".", 1)
+    expected = _sign(payload_b64, secret)
+    if not hmac.compare_digest(signature, expected):
+        return None
+
+    try:
+        payload = json.loads(_b64decode(payload_b64).decode("utf-8"))
+    except (ValueError, json.JSONDecodeError):
+        return None
+
+    if int(payload.get("exp", 0)) < int(time.time()):
+        return None
+
+    return {
+        "id": int(payload["id"]),
+        "username": str(payload["username"]),
+        "is_competitive": bool(payload.get("is_competitive")),
+        "is_admin": bool(payload.get("is_admin")),
+    }
+
+
+def optional_web_user(
+    request: Request,
+    settings: Settings = Depends(get_settings),
+    db_pool: SimpleConnectionPool = Depends(get_db_pool),
+) -> dict[str, Any] | None:
+    token_user = parse_session_token(request.cookies.get(SESSION_COOKIE_NAME), settings.app_client_secret_key)
+    if token_user is None:
+        return None
+
+    repository = PlayerRepository(db_pool)
+    try:
+        current_user = repository.get_player_profile_meta(int(token_user["id"]))
+    finally:
+        repository.close()
+
+    if current_user is None:
+        return None
+
+    return {
+        "id": int(current_user["id"]),
+        "username": str(current_user["username"]),
+        "is_competitive": bool(current_user.get("is_competitive")),
+        "is_admin": bool(current_user.get("is_admin")),
+    }
+
+
+def require_web_user(
+    user: dict[str, Any] | None = Depends(optional_web_user),
+) -> dict[str, Any]:
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Login required")
+    return user
+
+
+def require_admin_user(
+    user: dict[str, Any] | None = Depends(optional_web_user),
+    db_pool: SimpleConnectionPool = Depends(get_db_pool),
+) -> dict[str, Any]:
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Login required")
+
+    repository = PlayerRepository(db_pool)
+    try:
+        current_user = repository.get_player_profile_meta(int(user["id"]))
+    finally:
+        repository.close()
+
+    if current_user is None or not bool(current_user.get("is_admin")):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
+
+    return {
+        "id": int(current_user["id"]),
+        "username": str(current_user["username"]),
+        "is_competitive": bool(current_user.get("is_competitive")),
+        "is_admin": True,
+    }

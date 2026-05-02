@@ -5,11 +5,12 @@ from typing import Any
 
 from psycopg2.pool import SimpleConnectionPool
 
-from app.modules.cache.service import Service as CacheService
 from app.modules.players.auth import (
+    BCRYPT_MAX_PASSWORD_BYTES,
     get_init_password,
     hash_password,
     hash_password_bytes,
+    is_password_supported_by_bcrypt,
     verify_password,
 )
 from app.modules.players.errors import (
@@ -22,9 +23,15 @@ from app.modules.players.repository import Repository
 from app.modules.seasons.repository import get_selected_season
 
 
+REDACTED_PLAYER_NAME = "REDACTED"
+
+
+def _display_username(row: dict[str, Any], username_key: str, active_key: str) -> str:
+    return str(row.get(username_key) or "") if bool(row.get(active_key, True)) else REDACTED_PLAYER_NAME
+
+
 class Service:
     def __init__(self, db_pool: SimpleConnectionPool):
-        self.db_pool = db_pool
         self.repository = Repository(db_pool)
 
     def close(self) -> None:
@@ -35,6 +42,10 @@ class Service:
 
     def get_players_elo(self, season_id: int | None = None) -> list[dict[str, Any]]:
         return self.repository.get_players_elo(get_selected_season(self.repository, season_id)["id"])
+
+    def get_player_current_elo(self, player_id: int, season_id: int | None = None) -> float | None:
+        resolved_season_id = get_selected_season(self.repository, season_id)["id"]
+        return self.repository.get_player_current_elo(player_id, resolved_season_id)
 
     def get_player_profile(
         self,
@@ -62,6 +73,7 @@ class Service:
         username: str,
         is_competitive: bool,
         password: str,
+        is_admin: bool = False,
     ) -> int:
         cleaned_username = username.strip()
         if not cleaned_username:
@@ -70,11 +82,14 @@ class Service:
         if self.repository.get_player_id_by_username(cleaned_username) is not None:
             raise DuplicateUsernameError("Username already exists")
 
+        self._validate_new_password(password)
+
         try:
             player_id = self.repository.create_player(
                 username=cleaned_username,
                 is_competitive=is_competitive,
                 password_hash=hash_password(password),
+                is_admin=is_admin,
             )
             self.repository.commit()
             return player_id
@@ -94,6 +109,7 @@ class Service:
             "id": credentials["id"],
             "username": credentials["username"],
             "is_competitive": credentials["is_competitive"],
+            "is_admin": bool(credentials.get("is_admin")),
         }
 
     def update_password(
@@ -108,6 +124,8 @@ class Service:
 
         if not verify_password(current_password, password_hash):
             raise AuthenticationError("Incorrect current password")
+
+        self._validate_new_password(new_password)
 
         try:
             updated = self.repository.update_password_hash(player_id, hash_password(new_password))
@@ -124,6 +142,10 @@ class Service:
 
     def reset_password(self, player_id: int, secret_key: str) -> dict[str, str]:
         username, init_password = self._get_player_init_password(player_id, secret_key)
+        if not is_password_supported_by_bcrypt(init_password):
+            raise ValidationError(
+                f"Generated reset password cannot be longer than {BCRYPT_MAX_PASSWORD_BYTES} bytes"
+            )
 
         try:
             updated = self.repository.update_password_hash(
@@ -147,9 +169,11 @@ class Service:
             raise NotFoundError("User not found")
         return username, get_init_password(player_id, username, secret_key)
 
-    def update_competitive_status(self, player_id: int, is_competitive: bool) -> None:
-        cache_service = None
+    def _validate_new_password(self, password: str) -> None:
+        if not is_password_supported_by_bcrypt(password):
+            raise ValidationError(f"Password cannot be longer than {BCRYPT_MAX_PASSWORD_BYTES} bytes")
 
+    def update_competitive_status(self, player_id: int, is_competitive: bool) -> None:
         try:
             updated = self.repository.update_competitive_status(player_id, is_competitive)
             if not updated:
@@ -157,18 +181,48 @@ class Service:
 
             self.repository.log_competitive_switch(player_id, is_competitive)
             self.repository.commit()
-
-            cache_service = CacheService(self.db_pool)
-            try:
-                cache_service.clear_all_cache()
-            except Exception:
-                pass
         except Exception as exc:
             self.repository.rollback()
             raise exc
-        finally:
-            if cache_service:
-                cache_service.close()
+
+    def update_admin_status(self, player_id: int, is_admin: bool, *, actor_player_id: int | None = None) -> None:
+        if actor_player_id is not None and int(actor_player_id) == int(player_id) and not is_admin:
+            raise ValidationError("You cannot remove your own admin access")
+
+        try:
+            if not is_admin and self.repository.count_active_admins() <= 1:
+                raise ValidationError("At least one admin account is required")
+
+            updated = self.repository.update_admin_status(player_id, is_admin)
+            if not updated:
+                raise NotFoundError("User not found")
+            self.repository.commit()
+        except Exception as exc:
+            self.repository.rollback()
+            raise exc
+
+    def deactivate_player(self, player_id: int, *, actor_player_id: int | None = None) -> dict[str, Any]:
+        target = self.repository.get_active_player_status(player_id)
+        if target is None:
+            raise NotFoundError("User not found")
+
+        try:
+            if bool(target.get("is_admin")) and self.repository.count_active_admins() <= 1:
+                raise ValidationError("At least one admin account is required")
+
+            updated = self.repository.deactivate_player(player_id)
+            if not updated:
+                raise NotFoundError("User not found")
+            self.repository.commit()
+            return {
+                "id": int(target["id"]),
+                "username": str(target["username"]),
+                "is_admin": bool(target.get("is_admin")),
+                "is_self": actor_player_id is not None and int(actor_player_id) == int(player_id),
+            }
+        except Exception as exc:
+            self.repository.rollback()
+            raise exc
 
     @classmethod
     def _build_player_profile(
@@ -182,21 +236,37 @@ class Service:
         for row in profile_rows:
             game_id = row["game_id"]
             if game_id not in games_by_id:
+                time_in_attack = float(row.get("time_in_attack") or 0.0)
+                initial_position = row.get("initial_position") or "attack"
+                dominant_position = (
+                    "attack"
+                    if time_in_attack > 0.5
+                    else "defense"
+                    if time_in_attack < 0.5
+                    else initial_position
+                )
                 games_by_id[game_id] = {
-                    "elo_score": float(row["elo_score"]),
-                    "time_in_attack": float(row["time_in_attack"]),
+                    "game_id": game_id,
+                    "date": row.get("start_time"),
+                    "game_type": row.get("game_type"),
+                    "duration_seconds": row.get("duration_seconds"),
+                    "side": row.get("side"),
+                    "initial_position": initial_position,
+                    "dominant_position": dominant_position,
+                    "elo_score": float(row.get("elo_score") or 1000.0),
+                    "time_in_attack": time_in_attack,
                     "player_score": row["player_score"],
                     "opponent_score": row["opponent_score"],
                     "teammate": {
                         "id": row["teammate_id"],
-                        "username": row["teammate_username"],
+                        "username": _display_username(row, "teammate_username", "teammate_is_active"),
                     },
                     "opponents": {},
                 }
 
             games_by_id[game_id]["opponents"][row["opponent_id"]] = {
                 "id": row["opponent_id"],
-                "username": row["opponent_username"],
+                "username": _display_username(row, "opponent_username", "opponent_is_active"),
             }
 
         elo_history = [1000.0]
@@ -205,6 +275,13 @@ class Service:
         slider_values: list[float] = []
         partner_stats: dict[int, dict[str, Any]] = {}
         opponent_stats: dict[int, dict[str, Any]] = {}
+        position_stats = {
+            "attack": {"games": 0, "wins": 0},
+            "defense": {"games": 0, "wins": 0},
+        }
+        serialized_games: list[dict[str, Any]] = []
+        current_win_streak = 0
+        longest_win_streak = 0
 
         for game in games_by_id.values():
             elo_history.append(game["elo_score"])
@@ -213,29 +290,85 @@ class Service:
             is_win = game["player_score"] > game["opponent_score"]
             wins += int(is_win)
             losses += int(not is_win)
+            current_win_streak = current_win_streak + 1 if is_win else 0
+            longest_win_streak = max(longest_win_streak, current_win_streak)
+
+            dominant_position = game["dominant_position"]
+            if dominant_position in position_stats:
+                position_stats[dominant_position]["games"] += 1
+                position_stats[dominant_position]["wins"] += int(is_win)
 
             cls._update_relation_stats(partner_stats, game["teammate"], is_win)
             for opponent in game["opponents"].values():
                 cls._update_relation_stats(opponent_stats, opponent, is_win)
 
-        ranking = {
-            "rank": None,
-            "elo": None,
-            "elo_history": elo_history,
-        }
-        if player_meta["is_competitive"] and rank_row is not None:
-            ranking["rank"] = rank_row["rank"]
-            ranking["elo"] = float(rank_row["elo_score"])
+            serialized_games.append(
+                {
+                    "game_id": game["game_id"],
+                    "date": game["date"],
+                    "game_type": game["game_type"],
+                    "duration_seconds": game["duration_seconds"],
+                    "side": game["side"],
+                    "initial_position": game["initial_position"],
+                    "dominant_position": dominant_position,
+                    "time_in_attack": game["time_in_attack"],
+                    "player_score": game["player_score"],
+                    "opponent_score": game["opponent_score"],
+                    "result": "win" if is_win else "loss",
+                    "elo_after": game["elo_score"] if player_meta["is_competitive"] else None,
+                    "teammate": game["teammate"],
+                    "opponents": list(game["opponents"].values()),
+                }
+            )
+
+        if player_meta["is_competitive"]:
+            ranking = {
+                "rank": None,
+                "elo": elo_history[-1] if len(elo_history) > 1 else None,
+                "elo_history": elo_history,
+            }
+            if rank_row is not None:
+                ranking["rank"] = rank_row["rank"]
+                ranking["elo"] = float(rank_row["elo_score"])
+        else:
+            ranking = {
+                "rank": None,
+                "elo": None,
+                "elo_history": [],
+            }
 
         mean_slider = None
         if slider_values:
             mean_slider = sum(slider_values) / len(slider_values)
+
+        def serialize_position_stat(position: str) -> dict[str, Any]:
+            row = position_stats[position]
+            return {
+                "position": position,
+                "games": row["games"],
+                "wins": row["wins"],
+                "win_rate": row["wins"] / row["games"] if row["games"] else None,
+            }
+
+        position_summary = [serialize_position_stat("attack"), serialize_position_stat("defense")]
+        best_position = max(
+            position_summary,
+            key=lambda item: (
+                item["win_rate"] if item["win_rate"] is not None else -1,
+                item["games"],
+            ),
+        )
+        if best_position["games"] == 0:
+            best_position = {"position": None, "games": 0, "wins": 0, "win_rate": None}
+
+        serialized_games.sort(key=lambda game: (game["date"], game["game_id"]), reverse=True)
 
         return {
             "player": {
                 "id": player_meta["id"],
                 "username": player_meta["username"],
                 "is_competitive": player_meta["is_competitive"],
+                "is_admin": bool(player_meta.get("is_admin")),
             },
             "ranking": ranking,
             "record": {
@@ -246,7 +379,12 @@ class Service:
             "opponents": cls._build_relation_block(opponent_stats),
             "metrics": {
                 "mean_slider": mean_slider,
+                "current_elo": ranking["elo"],
+                "best_position": best_position,
+                "position_summary": position_summary,
+                "longest_win_streak": longest_win_streak,
             },
+            "games": serialized_games,
         }
 
     @staticmethod

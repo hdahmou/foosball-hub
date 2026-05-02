@@ -1,76 +1,132 @@
-# Foosball Ranking API
+# Foosball Hub
 
-FastAPI service for foosball games, player rankings, logs, and cache management.
+Dockerized FastAPI app with PostgreSQL persistence.
 
-## Requirements
-
-- Python 3.11+
-- PostgreSQL
-
-## Setup
-
-1. Create and activate a virtual environment:
-   ```shell
-   python3 -m venv .venv
-   source .venv/bin/activate
-   ```
-2. Install dependencies:
-   ```shell
-   pip install -r requirements.txt
-   ```
-3. Create a `.env` file in the project root:
-   ```env
-   DB_NAME=your_database_name
-   DB_USER=your_database_user
-   DB_PASSWORD=your_database_password
-   DB_HOST=your_database_host
-   DB_PORT=your_database_port
-   APP_CLIENT_SECRET_KEY=your_application_secret_key
-   ADMIN_TOKEN=your_admin_token
-   ALLOWED_WEBSITES=https://app.example.com,https://admin.example.com
-   ```
-4. Start the server:
-   ```shell
-   uvicorn --host 127.0.0.1 --port 5000 app.main:app --reload
-   ```
-
-## API docs
-
-- Base API prefix: `/v1`
-- Health check: `/`
-- Swagger UI: `http://127.0.0.1:5000/docs`
-- ReDoc: `http://127.0.0.1:5000/redoc`
-
-Swagger and ReDoc are protected by `ADMIN_TOKEN`.
-
-- Opening `/docs` or `/redoc` in a browser triggers a Basic auth prompt.
-- Use any username.
-- Use `ADMIN_TOKEN` as the password.
-- For admin-protected endpoints inside Swagger, click `Authorize` and enter the same token for `x-admin-token`.
-
-Swagger is the source of truth for endpoints, request bodies, and response schemas.
-
-## Message format
-
-Game ingestion uses a compact base64 payload:
+Python dependencies are managed with `uv` through:
 
 ```text
-[YYMDHMS][ID1][ID2][ID3][ID4][T][Actions........]
-|_______||____|____|____|___||_|________________|
-    8      RF   RB   BF  BB   1   2  1 repeated
+pyproject.toml
+uv.lock
 ```
 
-- `YYMDHMS`: timestamp
-- `ID1..ID4`: player ids
-- `T`: game type
-- each action is encoded as `time + action type`
+## Deploy
 
-Example:
+Create the local environment file, review secrets, then start the stack:
+
+```shell
+cp .env.example .env
+docker compose up --build -d
+```
+
+Open the app:
 
 ```text
-fpDSKTEAvAiADAJAAAAAACEADEADEADEADEADEADEAEEAEEAEEAGB
+http://127.0.0.1:5000/app
 ```
 
-## Database schema
+The stack starts:
 
-![Database schema](./database_schema.png)
+- `db`: PostgreSQL
+- `app`: FastAPI web app
+
+PostgreSQL persists data on the host in:
+
+```text
+runtime/postgres/
+```
+
+If the DB container is deleted and recreated, the new container reuses that same directory. Data is lost only if `runtime/postgres/` is deleted or the volume path is changed.
+
+## Fresh Database Bootstrap
+
+When `runtime/postgres/` is empty, the app initializes the database from:
+
+```text
+database/sql_db_creation.sql
+database/bootstrap_data.sql
+```
+
+`sql_db_creation.sql` creates the schema and lookup rows. `bootstrap_data.sql` contains app data, historical games, player rows, admin flags, and sequence values.
+
+Startup fails if the restored data does not contain at least one active admin.
+
+To rebuild local data from the bootstrap files:
+
+```shell
+docker compose down
+rm -rf runtime/postgres
+docker compose up --build -d
+```
+
+## Back Up The Running Database
+
+Create a live backup from the host shell without exposing PostgreSQL outside Docker:
+
+```shell
+mkdir -p backups
+docker compose exec -T db pg_dump -U foosball foosball > "backups/foosball-$(date +%Y-%m-%d_%H-%M-%S).sql"
+```
+
+## Restore A Backup
+
+For a clean restore, start only PostgreSQL, restore the dump, then start the app. This avoids the app bootstrapping from `database/bootstrap_data.sql` before your backup is restored.
+
+```shell
+docker compose down
+rm -rf runtime/postgres
+docker compose up -d db
+cat backups/foosball-YYYY-MM-DD_HH-MM-SS.sql | docker compose exec -T db psql -U foosball foosball
+docker compose up --build -d app
+```
+
+## Refresh Fresh-Deploy Data
+
+To make future fresh deployments start from the current database contents, regenerate only the data bootstrap file:
+
+```shell
+docker compose exec -T db pg_dump \
+  --data-only \
+  --no-owner \
+  --no-privileges \
+  --inserts \
+  --rows-per-insert=100 \
+  --exclude-table-data=public.action_type \
+  --exclude-table-data=public.game_type \
+  -U foosball foosball \
+  > database/bootstrap_data.sql
+```
+
+Keep `database/sql_db_creation.sql` as the schema source. It already seeds `action_type` and `game_type`, so those lookup rows are excluded from `bootstrap_data.sql`.
+
+## Useful Commands
+
+Install or refresh the local Python environment:
+
+```shell
+uv sync
+```
+
+Run the Python tests locally:
+
+```shell
+uv run python -m unittest discover -s tests
+```
+
+View service status:
+
+```shell
+docker compose ps
+```
+
+View logs:
+
+```shell
+docker compose logs -f app
+docker compose logs -f db
+```
+
+Stop the stack:
+
+```shell
+docker compose down
+```

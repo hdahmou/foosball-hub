@@ -85,6 +85,7 @@ class Repository(SeasonalEloRepositoryMixin):
         red_score: int,
         blue_score: int,
         game_duration: int,
+        registered_by_player_id: int | None = None,
     ) -> int:
         cursor = self.cursor()
         try:
@@ -94,14 +95,15 @@ class Repository(SeasonalEloRepositoryMixin):
                     start_time,
                     fk_season,
                     fk_game_type,
+                    fk_registered_by_player,
                     red_final_score,
                     blue_final_score,
                     game_duration
                 )
-                VALUES (%s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
                 RETURNING id
                 """,
-                (game_date, season_id, game_type, red_score, blue_score, game_duration),
+                (game_date, season_id, game_type, registered_by_player_id, red_score, blue_score, game_duration),
             )
             return cursor.fetchone()[0]
         finally:
@@ -200,6 +202,17 @@ class Repository(SeasonalEloRepositoryMixin):
     def delete_game(self, game_id: int) -> None:
         cursor = self.cursor()
         try:
+            cursor.execute(
+                """
+                DELETE FROM action
+                WHERE fk_player_game IN (
+                    SELECT id
+                    FROM player_game
+                    WHERE fk_game = %s
+                )
+                """,
+                (game_id,),
+            )
             cursor.execute("DELETE FROM game WHERE id = %s", (game_id,))
         finally:
             cursor.close()
@@ -234,6 +247,7 @@ class Repository(SeasonalEloRepositoryMixin):
                 SELECT
                     p.id AS player_id,
                     p.username,
+                    p.is_active,
                     p.is_competitive,
                     pg.id AS player_game_id,
                     pg.elo_score,
@@ -266,8 +280,13 @@ class Repository(SeasonalEloRepositoryMixin):
                     g.red_final_score,
                     g.blue_final_score,
                     g.game_duration AS duration,
+                    g.fk_registered_by_player AS registered_by_player_id,
+                    registered_by.username AS registered_by_username,
+                    registered_by.is_active AS registered_by_is_active,
+                    registered_by.is_competitive AS registered_by_is_competitive,
                     p.id AS player_id,
                     p.username,
+                    p.is_active,
                     p.is_competitive,
                     pg.id AS player_game_id,
                     pg.elo_score,
@@ -276,6 +295,7 @@ class Repository(SeasonalEloRepositoryMixin):
                     pg.initial_position
                 FROM game g
                 JOIN game_type gt ON g.fk_game_type = gt.id
+                LEFT JOIN player registered_by ON g.fk_registered_by_player = registered_by.id
                 JOIN player_game pg ON pg.fk_game = g.id
                 JOIN player p ON pg.fk_player = p.id
                 WHERE g.id = ANY(%s)
@@ -293,9 +313,12 @@ class Repository(SeasonalEloRepositoryMixin):
             cursor.execute(
                 """
                 SELECT
+                    a.id AS action_id,
                     a.offset_time,
                     at.name AS action_type,
+                    p.id AS player_id,
                     p.username,
+                    p.is_active,
                     pg.side,
                     a.position
                 FROM action a
@@ -303,7 +326,7 @@ class Repository(SeasonalEloRepositoryMixin):
                 JOIN player p ON pg.fk_player = p.id
                 JOIN action_type at ON a.fk_action_type = at.id
                 WHERE pg.fk_game = %s
-                ORDER BY a.offset_time
+                ORDER BY a.offset_time, a.id
                 """,
                 (game_id,),
             )
@@ -401,5 +424,41 @@ class Repository(SeasonalEloRepositoryMixin):
 
             cursor.execute("\n".join(query_parts), tuple(params))
             return [row["id"] for row in cursor.fetchall()]
+        finally:
+            cursor.close()
+
+    def list_game_registrants(self, game_ids: list[int]) -> dict[int, dict[str, Any] | None]:
+        if not game_ids:
+            return {}
+
+        cursor = self.dict_cursor()
+        try:
+            cursor.execute(
+                """
+                SELECT
+                    g.id AS game_id,
+                    p.id AS player_id,
+                    p.username,
+                    p.is_active,
+                    p.is_competitive
+                FROM game g
+                LEFT JOIN player p ON g.fk_registered_by_player = p.id
+                WHERE g.id = ANY(%s)
+                """,
+                (game_ids,),
+            )
+            result = {}
+            for row in cursor.fetchall():
+                result[row["game_id"]] = (
+                    {
+                        "id": row["player_id"],
+                        "username": row["username"],
+                        "is_active": bool(row["is_active"]),
+                        "is_competitive": bool(row["is_competitive"]),
+                    }
+                    if row["player_id"] is not None
+                    else None
+                )
+            return result
         finally:
             cursor.close()
