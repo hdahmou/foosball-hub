@@ -1,5 +1,5 @@
 import { $, $$ } from "./dom.js";
-import { replayCharts, resizeCharts } from "./charts.js?v=admin-refactor-20260501";
+import { replayCharts, resizeCharts } from "./charts.js?v=root-routes-20260504";
 import { refreshAvatars } from "./avatars.js";
 import { afterNextPaint, refreshFocusableState } from "./ui.js";
 import {
@@ -11,8 +11,8 @@ import {
   submitAdminSeason,
   submitDeleteGame,
   updateAdminRole,
-} from "./admin.js?v=admin-refactor-20260501";
-import { changeHomeChart, submitContact } from "./home.js?v=admin-refactor-20260501";
+} from "./admin.js?v=root-routes-20260504";
+import { changeHomeChart, submitContact } from "./home.js?v=root-routes-20260504";
 import {
   addScoringAction,
   addSwapAction,
@@ -37,8 +37,8 @@ import {
   swapSetupAcrossSides,
   swapSetupRoles,
   switchSetupTeams,
-} from "./record.js?v=admin-refactor-20260501";
-import { navigate, refreshCurrentPage, renderRoute, routeFromLocation } from "./router.js?v=admin-refactor-20260501";
+} from "./record.js?v=root-routes-20260504";
+import { navigate, refreshCurrentPage, renderRoute, routeFromLocation } from "./router.js?v=root-routes-20260504";
 import {
   changeGlobalGamePage,
   changeProfileGamePage,
@@ -50,7 +50,7 @@ import {
   setGlobalStatsPanel,
   clearNetworkFocus,
   setNetworkMode,
-} from "./stats.js?v=admin-refactor-20260501";
+} from "./stats.js?v=root-routes-20260504";
 import {
   closeLogin,
   logout,
@@ -60,12 +60,19 @@ import {
   submitCompetitiveToggle,
   submitLogin,
   submitPasswordChange,
-} from "./session.js";
+} from "./session.js?v=root-routes-20260504";
 import { state } from "./state.js";
 import { flushTelemetry, initializeTelemetry, track } from "./telemetry.js";
 
+const SITE_MAP_TARGET = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+
 function bindEvents() {
   document.addEventListener("click", (event) => {
+    if (event.target.closest("[data-site-map-trigger]")) {
+      window.open(SITE_MAP_TARGET, "_blank", "noopener,noreferrer");
+      return;
+    }
+
     const playerProfileButton = event.target.closest("[data-player-profile]");
     if (playerProfileButton) {
       const playerId = playerProfileButton.dataset.playerProfile;

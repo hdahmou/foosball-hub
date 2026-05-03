@@ -5,19 +5,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#121b2d" />
     <title>Foosball Hub</title>
+    <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700;900&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/assets/styles.css?v=admin-refactor-20260501" />
+    <link rel="stylesheet" href="/assets/styles.css?v=footer-legal-20260504" />
     <script src="https://cdn.jsdelivr.net/npm/jdenticon@3.3.0/dist/jdenticon.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js" defer></script>
-    <script src="/assets/app.js?v=admin-refactor-20260501" type="module"></script>
+    <script src="/assets/app.js?v=root-routes-20260504" type="module"></script>
   </head>
   <body>
     <a class="skip-link" href="#mainContent">Skip to content</a>
     <div class="app-shell">
       <header class="site-header">
-        <a class="brand" href="/app" data-route="/" aria-label="Foosball Hub home">
+        <a class="brand" href="/" data-route="/" aria-label="Foosball Hub home">
           <span class="brand-mark">⚽</span>
           <span>
             <strong>Foosball Hub</strong>
@@ -25,12 +26,11 @@
           </span>
         </a>
         <nav class="nav-links" aria-label="Main navigation">
-          <a href="/app" data-route="/">Home</a>
-          <a href="/app/record" data-route="/record">Add game</a>
-          <a href="/app/stats/global" data-route="/stats/global">Stats</a>
-          <a href="/app/terms" data-route="/terms">Terms</a>
-          <a href="/app/settings" data-route="/settings" data-private-nav class="hidden">Settings</a>
-          <a href="/app/admin" data-route="/admin" data-admin-nav class="hidden">Admin</a>
+          <a href="/" data-route="/">Home</a>
+          <a href="/record" data-route="/record">Add game</a>
+          <a href="/stats/global" data-route="/stats/global">Stats</a>
+          <a href="/settings" data-route="/settings" data-private-nav class="hidden">Settings</a>
+          <a href="/admin" data-route="/admin" data-admin-nav class="hidden">Admin</a>
         </nav>
         <div class="topbar-actions">
           <span id="sessionPill" class="status-pill muted">Public view</span>
@@ -44,14 +44,14 @@
           <section class="hero banner-section">
             <div class="hero-copy-block">
               <p class="eyebrow">Table-first scoring</p>
-              <h1>Foosball records that feel like the match, not paperwork.</h1>
+              <h1>The scoreboard for your foosball table.</h1>
               <p class="hero-copy">
                 Record matches quickly, follow the current season, and sign in for rankings,
                 profiles, partnerships, and match details.
               </p>
               <div class="hero-actions">
-                <a class="primary-button" href="/app/record" data-route="/record">Add a game</a>
-                <a class="ghost-button" href="/app/stats/global" data-route="/stats/global">View player stats</a>
+                <a class="primary-button" href="/record" data-route="/record">Add a game</a>
+                <a class="ghost-button" href="/stats/global" data-route="/stats/global">View player stats</a>
               </div>
             </div>
             <aside class="hero-card" aria-live="polite">
@@ -108,7 +108,7 @@
                 </p>
                 <div class="inline-actions">
                   <a id="contactEmailLink" class="ghost-button" href="mailto:hicham.dahmou@isc.cnrs.fr">Email the admin</a>
-                  <a class="ghost-button" href="/app/terms" data-route="/terms">Terms of use</a>
+                  <a class="ghost-button" href="/terms" data-route="/terms">Terms of use</a>
                 </div>
               </div>
               <form id="contactForm" class="contact-form">
@@ -127,7 +127,7 @@
               <h1>Top-down table recorder</h1>
               <p>Pick four players first. Once the match starts, the full table opens and every tap stays focused on scoring.</p>
             </div>
-            <a class="ghost-button" href="/app" data-route="/">Back home</a>
+            <a class="ghost-button" href="/" data-route="/">Back home</a>
             <div class="record-progress" aria-label="Recorder flow">
               <span data-step="1">Pick four</span>
               <span data-step="2">Balance</span>
@@ -272,13 +272,12 @@
 
           <div id="privateDashboard" class="stats-dashboard hidden">
             <nav class="stats-tabs" aria-label="Stats views">
-              <a href="/app/stats/global" data-route="/stats/global" data-stats-tab-link="global">Global league</a>
-              <a href="/app/stats/player" data-route="/stats/player" data-stats-tab-link="player">Player profile</a>
+              <a href="/stats/global" data-route="/stats/global" data-stats-tab-link="global">League</a>
+              <a href="/stats/player" data-route="/stats/player" data-stats-tab-link="player">Player profile</a>
             </nav>
             <section id="globalStatsSection" class="stats-section stats-panel" data-stats-panel="global">
-              <div class="subsection-heading">
+              <div class="subsection-heading stats-section-heading">
                 <div>
-                  <p class="eyebrow">Global</p>
                   <h2>League overview</h2>
                 </div>
                 <span id="leaderboardCount" class="subtle"></span>
@@ -286,10 +285,10 @@
 
               <nav class="global-subtabs" aria-label="Global stats sections">
                 <button type="button" class="active" data-global-tab="leaderboard">Rankings</button>
-                <button type="button" data-global-tab="registrations">Match reporters</button>
+                <button type="button" data-global-tab="registrations">Reporters</button>
                 <button type="button" data-global-tab="network">Partnerships</button>
-                <button type="button" data-global-tab="contributions">Player form</button>
-                <button type="button" data-global-tab="games">Match history</button>
+                <button type="button" data-global-tab="contributions">Form</button>
+                <button type="button" data-global-tab="games">History</button>
               </nav>
 
               <div class="stats-subgrid global-panel-stack">
@@ -532,7 +531,7 @@
               <h1>Terms of Use</h1>
               <p>Last updated: 7 April 2025</p>
             </div>
-            <a class="ghost-button" href="/app" data-route="/">Back home</a>
+            <a class="ghost-button" href="/" data-route="/">Back home</a>
           </section>
 
           <article class="card terms-card">
@@ -648,6 +647,14 @@
           </article>
         </section>
       </main>
+
+      <footer class="site-footer">
+        <span>Foosball Hub</span>
+        <nav aria-label="Footer navigation">
+          <a href="/terms" data-route="/terms">Terms of use</a>
+          <button type="button" data-site-map-trigger>Site map</button>
+        </nav>
+      </footer>
     </div>
 
     <div id="loginModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="loginTitle">

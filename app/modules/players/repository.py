@@ -41,7 +41,7 @@ class Repository(SeasonRepositoryMixin):
         try:
             cursor.execute(
                 """
-                WITH latest_games AS (
+                WITH ranked_games AS (
                     SELECT
                         pg.fk_player,
                         pg.elo_score,
@@ -53,14 +53,19 @@ class Repository(SeasonRepositoryMixin):
                     FROM player_game pg
                     JOIN game g ON pg.fk_game = g.id
                     WHERE g.fk_season = %s
+                ),
+                latest_games AS (
+                    SELECT fk_player, elo_score, start_time
+                    FROM ranked_games
+                    WHERE rn = 1
                 )
                 SELECT
                     p.id AS player_id,
                     p.username,
-                    COALESCE(lg.elo_score, 1000) AS elo_score
+                    lg.elo_score
                 FROM player p
-                LEFT JOIN latest_games lg
-                    ON p.id = lg.fk_player AND lg.rn = 1
+                JOIN latest_games lg
+                    ON p.id = lg.fk_player
                 WHERE p.is_active = true AND p.is_competitive = true
                 ORDER BY elo_score DESC, p.username ASC
                 """,

@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field
 from psycopg2.pool import SimpleConnectionPool
 
-from app.api.dependencies import get_db_pool, get_settings, website_required
+from app.api.dependencies import get_db_pool, get_settings
 from app.core.config import Settings
 from app.core.exceptions import handle_db_error
 from app.modules.games.errors import NotFoundError as GameNotFoundError
@@ -150,7 +150,6 @@ def _admin_bootstrap_payload(
 
 @router.get("/bootstrap")
 def admin_bootstrap(
-    _: None = Depends(website_required),
     user: dict[str, Any] = Depends(require_admin_user),
     db_pool: SimpleConnectionPool = Depends(get_db_pool),
 ) -> dict[str, Any]:
@@ -163,7 +162,6 @@ def admin_bootstrap(
 @router.post("/players", status_code=status.HTTP_201_CREATED)
 def create_player(
     data: AdminPlayerCreateRequest,
-    _: None = Depends(website_required),
     user: dict[str, Any] = Depends(require_admin_user),
     db_pool: SimpleConnectionPool = Depends(get_db_pool),
 ) -> dict[str, Any]:
@@ -194,7 +192,6 @@ def create_player(
 def update_player_admin_role(
     player_id: int,
     data: AdminPlayerRoleRequest,
-    _: None = Depends(website_required),
     user: dict[str, Any] = Depends(require_admin_user),
     db_pool: SimpleConnectionPool = Depends(get_db_pool),
 ) -> dict[str, Any]:
@@ -222,7 +219,6 @@ def update_player_admin_role(
 @router.post("/players/{player_id}/reset-password")
 def reset_player_password(
     player_id: int,
-    _: None = Depends(website_required),
     user: dict[str, Any] = Depends(require_admin_user),
     settings: Settings = Depends(get_settings),
     db_pool: SimpleConnectionPool = Depends(get_db_pool),
@@ -250,7 +246,6 @@ def reset_player_password(
 def delete_player(
     player_id: int,
     response: Response,
-    _: None = Depends(website_required),
     user: dict[str, Any] = Depends(require_admin_user),
     db_pool: SimpleConnectionPool = Depends(get_db_pool),
 ) -> dict[str, Any]:
@@ -285,7 +280,6 @@ def delete_player(
 @router.post("/seasons", status_code=status.HTTP_201_CREATED)
 def create_season(
     data: AdminSeasonCreateRequest,
-    _: None = Depends(website_required),
     user: dict[str, Any] = Depends(require_admin_user),
     db_pool: SimpleConnectionPool = Depends(get_db_pool),
 ) -> dict[str, Any]:
@@ -308,7 +302,6 @@ def create_season(
 @router.delete("/games/{game_id}")
 def delete_game(
     game_id: int,
-    _: None = Depends(website_required),
     user: dict[str, Any] = Depends(require_admin_user),
     db_pool: SimpleConnectionPool = Depends(get_db_pool),
 ) -> dict[str, Any]:

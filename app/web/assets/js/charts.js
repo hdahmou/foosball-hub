@@ -149,6 +149,10 @@ export function renderHourlyDistributionChart(charts, selector = "#homeChart") {
     return { slot, hour: Math.floor(slot / 2), minute: (slot % 2) * 30, games: asNumber(row?.games) };
   });
   const recordedSlots = allPoints.filter((point) => point.games > 0).map((point) => point.slot);
+  if (!recordedSlots.length) {
+    clearChart(selector, `<div class="empty-state compact">No games in this season yet.</div>`);
+    return;
+  }
   const firstSlot = recordedSlots.length ? Math.min(...recordedSlots) : 0;
   const lastSlot = recordedSlots.length ? Math.max(...recordedSlots) : 47;
   const points = allPoints.filter((point) => point.slot >= firstSlot && point.slot <= lastSlot);

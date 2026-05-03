@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from pydantic import BaseModel, Field, field_validator, model_validator
 from psycopg2.pool import SimpleConnectionPool
 
-from app.api.dependencies import get_db_pool, get_settings, website_required
+from app.api.dependencies import get_db_pool, get_settings
 from app.core.config import Settings
 from app.core.exceptions import handle_db_error
 from app.modules.games.encoder import STRICT_GAME_TYPE_ID, STRICT_TARGET_SCORE, encode_game_message
@@ -422,7 +422,7 @@ def _build_public_stats(games: list[dict[str, Any]], player_count: int = 0) -> d
             "hourly_distribution": [
                 {"slot": slot, "hour": slot // 2, "minute": (slot % 2) * 30, "games": half_hourly[slot]}
                 for slot in range(48)
-            ],
+            ] if total_games else [],
         },
         "facts": [
             {"label": "Rush hour", "value": f"{best_hour['hour']:02d}:{best_hour['minute']:02d}" if best_hour else "—", "detail": f"{best_hour['games']} games started around then" if best_hour else "Not enough matches yet."},
@@ -666,7 +666,7 @@ def _set_session_cookie(
     settings: Settings,
     user: dict[str, Any],
 ) -> None:
-    token = create_session_token(user, settings.app_client_secret_key)
+    token = create_session_token(user, settings.cookie_secret_key)
     response.set_cookie(
         SESSION_COOKIE_NAME,
         token,
@@ -901,7 +901,6 @@ def login(
     login_data: WebLoginRequest,
     response: Response,
     request: Request,
-    _: None = Depends(website_required),
     settings: Settings = Depends(get_settings),
     db_pool: SimpleConnectionPool = Depends(get_db_pool),
 ) -> dict[str, Any]:
@@ -945,7 +944,6 @@ def logout(response: Response) -> dict[str, Any]:
 def record_product_events(
     batch: TelemetryBatchRequest,
     request: Request,
-    _: None = Depends(website_required),
     user: dict[str, Any] | None = Depends(optional_web_user),
     settings: Settings = Depends(get_settings),
     db_pool: SimpleConnectionPool = Depends(get_db_pool),
@@ -978,7 +976,6 @@ def update_my_competitive_status(
     response: Response,
     request: Request,
     user: dict[str, Any] = Depends(require_web_user),
-    _: None = Depends(website_required),
     settings: Settings = Depends(get_settings),
     db_pool: SimpleConnectionPool = Depends(get_db_pool),
 ) -> dict[str, Any]:
@@ -1014,7 +1011,6 @@ def update_my_competitive_status(
 def update_my_password(
     data: WebPasswordRequest,
     user: dict[str, Any] = Depends(require_web_user),
-    _: None = Depends(website_required),
     db_pool: SimpleConnectionPool = Depends(get_db_pool),
 ) -> dict[str, str]:
     player_service = PlayerService(db_pool)
@@ -1040,7 +1036,6 @@ def update_my_password(
 @router.get("/home")
 def home_bootstrap(
     season_id: int | None = Query(None),
-    _: None = Depends(website_required),
     user: dict[str, Any] | None = Depends(optional_web_user),
     settings: Settings = Depends(get_settings),
     db_pool: SimpleConnectionPool = Depends(get_db_pool),
@@ -1072,7 +1067,6 @@ def home_bootstrap(
 @router.get("/record/bootstrap")
 def record_bootstrap(
     season_id: int | None = Query(None),
-    _: None = Depends(website_required),
     user: dict[str, Any] | None = Depends(optional_web_user),
     db_pool: SimpleConnectionPool = Depends(get_db_pool),
 ) -> dict[str, Any]:
@@ -1204,7 +1198,6 @@ def player_profile(
 @router.post("/balance")
 def balance_teams(
     request_data: BalanceRequest,
-    _: None = Depends(website_required),
     db_pool: SimpleConnectionPool = Depends(get_db_pool),
 ) -> dict[str, Any]:
     player_service = PlayerService(db_pool)
@@ -1233,7 +1226,6 @@ def balance_teams(
 @router.post("/games/standard", status_code=status.HTTP_201_CREATED)
 def add_standard_game(
     game: StandardGameRequest,
-    _: None = Depends(website_required),
     user: dict[str, Any] | None = Depends(optional_web_user),
     db_pool: SimpleConnectionPool = Depends(get_db_pool),
 ) -> dict[str, Any]:

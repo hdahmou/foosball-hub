@@ -27,8 +27,8 @@ services:
       DB_HOST: db
       DB_PORT: "5432"
       APP_CLIENT_SECRET_KEY: ${APP_CLIENT_SECRET_KEY:?APP_CLIENT_SECRET_KEY is required}
+      COOKIE_SECRET_KEY: ${COOKIE_SECRET_KEY:?COOKIE_SECRET_KEY is required}
       ADMIN_TOKEN: ${ADMIN_TOKEN:?ADMIN_TOKEN is required}
-      ALLOWED_WEBSITES: ${ALLOWED_WEBSITES:-http://localhost:5000,http://127.0.0.1:5000}
       CONTACT_EMAIL: ${CONTACT_EMAIL:-hicham.dahmou@isc.cnrs.fr}
       SCHEMA_SQL: /app/database/sql_db_creation.sql
       BOOTSTRAP_DATA_SQL: /app/database/bootstrap_data.sql

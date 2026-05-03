@@ -19,6 +19,11 @@ class WebPublicStatsTests(unittest.TestCase):
         self.assertEqual(distribution[42], {"slot": 42, "hour": 21, "minute": 0, "games": 1})
         self.assertEqual(distribution[6], {"slot": 6, "hour": 3, "minute": 0, "games": 0})
 
+    def test_public_stats_omits_empty_hourly_distribution_without_games(self):
+        stats = _build_public_stats([])
+
+        self.assertEqual(stats["charts"]["hourly_distribution"], [])
+
 
 def _game(date, red_score, blue_score):
     return {

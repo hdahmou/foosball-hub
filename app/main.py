@@ -65,16 +65,9 @@ app.include_router(web_router)
 app.include_router(admin_router)
 
 
-@app.get("/", status_code=status.HTTP_200_OK)
+@app.get("/health", status_code=status.HTTP_200_OK)
 def health_check():
-    return {"status": "healthy", "web_app": "/app"}
-
-
-@app.get("/app", include_in_schema=False)
-@app.get("/app/", include_in_schema=False)
-@app.get("/app/{path:path}", include_in_schema=False)
-def web_app(path: str = ""):
-    return FileResponse(WEB_DIR / "index.html")
+    return {"status": "healthy", "web_app": "/"}
 
 
 @app.get("/openapi.json", include_in_schema=False)
@@ -97,3 +90,14 @@ def redoc_ui(_: None = Depends(docs_admin_required)):
         openapi_url="/openapi.json",
         title=f"{app.title} - ReDoc",
     )
+
+
+@app.get("/", include_in_schema=False)
+@app.get("/record", include_in_schema=False)
+@app.get("/stats", include_in_schema=False)
+@app.get("/stats/{path:path}", include_in_schema=False)
+@app.get("/settings", include_in_schema=False)
+@app.get("/admin", include_in_schema=False)
+@app.get("/terms", include_in_schema=False)
+def web_app():
+    return FileResponse(WEB_DIR / "index.html")

@@ -1,20 +1,18 @@
 import { $, $$ } from "./dom.js";
-import { replayCharts } from "./charts.js?v=admin-refactor-20260501";
+import { replayCharts } from "./charts.js?v=root-routes-20260504";
 import { refreshAvatars } from "./avatars.js";
-import { loadAdminDashboard } from "./admin.js?v=admin-refactor-20260501";
-import { loadHomeBootstrap } from "./home.js";
-import { loadRecordBootstrap, renderRecordPreview } from "./record.js?v=admin-refactor-20260501";
-import { loadPrivateDashboard, populateStatsSeasonSelect, renderPrivateLocked, setStatsPanel } from "./stats.js?v=admin-refactor-20260501";
-import { loadAccountSettings, openLogin } from "./session.js";
+import { loadAdminDashboard } from "./admin.js?v=root-routes-20260504";
+import { loadHomeBootstrap } from "./home.js?v=root-routes-20260504";
+import { loadRecordBootstrap, renderRecordPreview } from "./record.js?v=root-routes-20260504";
+import { loadPrivateDashboard, populateStatsSeasonSelect, renderPrivateLocked, setStatsPanel } from "./stats.js?v=root-routes-20260504";
+import { loadAccountSettings, openLogin } from "./session.js?v=root-routes-20260504";
 import { state } from "./state.js";
 import { afterNextPaint, refreshFocusableState, toast } from "./ui.js";
 import { beginPageView, track } from "./telemetry.js";
 
 export function routeFromLocation() {
   const path = window.location.pathname.replace(/\/+$/, "");
-  if (path === "" || path === "/app") return "/";
-  if (path.startsWith("/app/")) return `/${path.slice(5)}`;
-  return "/";
+  return path || "/";
 }
 
 function queryToString(query) {
@@ -30,7 +28,7 @@ function queryToString(query) {
 
 export function navigate(route, options = {}) {
   const normalized = route === "/" ? "/" : `/${String(route).replace(/^\/+/, "")}`;
-  const url = `${normalized === "/" ? "/app" : `/app${normalized}`}${queryToString(options.query)}`;
+  const url = `${normalized === "/" ? "/" : normalized}${queryToString(options.query)}`;
   track("nav.click", { from: state.route, to: normalized });
   if (`${window.location.pathname}${window.location.search}` !== url) window.history.pushState({}, "", url);
   renderRoute(normalized);
@@ -100,7 +98,7 @@ export async function renderRoute(route = routeFromLocation(), { force = false }
   if (route === "/settings") {
     const canShowSettings = await loadAccountSettings();
     if (!canShowSettings) {
-      window.history.replaceState({}, "", "/app");
+      window.history.replaceState({}, "", "/");
       state.route = "/";
       renderNav();
       $("#homePage")?.classList.remove("hidden");

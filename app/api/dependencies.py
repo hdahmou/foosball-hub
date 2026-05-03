@@ -1,6 +1,4 @@
-from urllib.parse import urlparse
-
-from fastapi import Depends, Header, HTTPException, Request, Security, status
+from fastapi import Depends, HTTPException, Request, Security, status
 from fastapi.security import APIKeyHeader, HTTPBasic, HTTPBasicCredentials
 from psycopg2.pool import SimpleConnectionPool
 
@@ -34,51 +32,6 @@ def get_settings(request: Request) -> Settings:
     return settings
 
 
-def _origin_from_url(value: str | None) -> str | None:
-    if not value:
-        return None
-
-    parsed = urlparse(value.strip())
-    if parsed.scheme and parsed.netloc:
-        return f"{parsed.scheme}://{parsed.netloc}"
-
-    return None
-
-
-def _request_has_allowed_website_origin(
-    *,
-    settings: Settings,
-    request: Request,
-    origin: str | None,
-) -> bool:
-    """Authorize browser requests from configured websites."""
-
-    sec_fetch_site = request.headers.get("sec-fetch-site", "").lower()
-    if sec_fetch_site in {"same-origin", "none"}:
-        return True
-
-    candidates = []
-    if origin:
-        candidates.append(origin)
-
-    referer_origin = _origin_from_url(request.headers.get("referer"))
-    if referer_origin:
-        candidates.append(referer_origin)
-
-    request_origin = f"{request.url.scheme}://{request.url.netloc}"
-
-    for candidate in candidates:
-        if candidate == request_origin:
-            return True
-        if settings.is_allowed_origin(candidate):
-            return True
-
-    if not candidates:
-        return settings.is_allowed_origin(None)
-
-    return False
-
-
 async def docs_admin_required(
     settings: Settings = Depends(get_settings),
     x_admin_token: str | None = Security(admin_token_header),
@@ -103,16 +56,3 @@ async def docs_admin_required(
         headers={"WWW-Authenticate": "Basic"},
     )
 
-
-async def website_required(
-    request: Request,
-    settings: Settings = Depends(get_settings),
-    origin: str | None = Header(default=None),
-) -> None:
-    if _request_has_allowed_website_origin(settings=settings, request=request, origin=origin):
-        return
-
-    raise HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN,
-        detail="Website not allowed",
-    )

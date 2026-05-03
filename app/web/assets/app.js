@@ -1,3 +1,3 @@
-import { init } from "./js/main.js?v=admin-refactor-20260501";
+import { init } from "./js/main.js?v=root-routes-20260504";
 
 document.addEventListener("DOMContentLoaded", init);

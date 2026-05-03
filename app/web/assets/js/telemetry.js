@@ -1,7 +1,7 @@
 import { state } from "./state.js";
 
 const ENDPOINT = "/web/events";
-const SESSION_KEY = "foosballHub.telemetry.session.v1";
+const SESSION_KEY = "foosballHub.telemetry.session";
 const MAX_BATCH_SIZE = 20;
 const MAX_QUEUE_SIZE = 120;
 const FLUSH_DELAY_MS = 900;
@@ -35,9 +35,7 @@ function sessionId() {
 
 function routeFromDom() {
   const path = window.location.pathname.replace(/\/+$/, "");
-  if (!path || path === "/app") return "/";
-  if (path.startsWith("/app/")) return `/${path.slice(5)}`;
-  return state.route || "/";
+  return path || "/";
 }
 
 function clientInfo() {

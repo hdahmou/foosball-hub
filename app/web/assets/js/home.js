@@ -1,7 +1,7 @@
 import { $, escapeHtml, hideMessage, setText, showMessage } from "./dom.js";
 import { applySessionPayload, renderSession } from "./session.js";
 import { asNumber, formatDuration, percentage, plural } from "./utils.js";
-import { renderHourlyDistributionChart, renderWinnerChart } from "./charts.js?v=admin-refactor-20260501";
+import { renderHourlyDistributionChart, renderWinnerChart } from "./charts.js?v=root-routes-20260504";
 
 import { request } from "./api.js";
 import { state } from "./state.js";
@@ -99,7 +99,7 @@ export function renderHomeStats(publicStats = {}) {
   if (heroFact) {
     heroFact.textContent = metrics.points_per_minute
       ? `${Math.round(metrics.points_per_minute * 10) / 10} points per minute.`
-      : "Record a match to wake up the stat goblin.";
+      : "Record a match to populate the stats.";
   }
 
   const metricGrid = $("#homeMetricGrid");

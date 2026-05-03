@@ -3,7 +3,7 @@ import { $, $$, escapeHtml, hideMessage, openModal, closeModal, showMessage, set
 import { avatarSvg, refreshAvatars } from "./avatars.js";
 import { ACTION_LABELS, IMPACTS, state } from "./state.js";
 import { asNumber, formatDate, formatDuration, formatRelativeSeconds, percentage, playerId, playerName, seasonLabel, signedNumber } from "./utils.js";
-import { renderPartnershipNetworkChart, renderProfileChart, resizeCharts } from "./charts.js?v=admin-refactor-20260501";
+import { renderPartnershipNetworkChart, renderProfileChart, resizeCharts } from "./charts.js?v=root-routes-20260504";
 import { track } from "./telemetry.js";
 
 export function statsSeasonQueryString() {
@@ -82,8 +82,15 @@ function playerLine(player, secondary = "", avatarClass = "avatar small") {
 }
 
 function attackMeter(value) {
+  const emptyMeter = `
+    <div class="role-meter muted" title="No role data yet">
+      <div class="role-meter-labels"><span>Defense</span><span>Attack</span></div>
+      <div class="attack-meter neutral" aria-hidden="true"><span style="left:calc(50% - 2px)" title="No role data"></span></div>
+    </div>
+  `;
+  if (value === null || value === undefined || value === "") return emptyMeter;
   const number = Number(value);
-  if (!Number.isFinite(number)) return `<span class="subtle">—</span>`;
+  if (!Number.isFinite(number)) return emptyMeter;
   const pct = Math.max(0, Math.min(100, Math.round(number * 100)));
   const defensePct = 100 - pct;
   return `
@@ -174,7 +181,7 @@ function renderLeaderboard(players) {
             </button>
           `;
         }).join("")
-      : `<div class="empty-state">No competitive rankings yet.</div>`;
+      : "";
   }
 
   const body = $("#leaderboardBody");
@@ -598,7 +605,8 @@ function renderProfile(profile) {
   const wins = asNumber(profile.record?.wins);
   const losses = asNumber(profile.record?.losses);
   const total = wins + losses;
-  const attackShare = Number(profile.metrics?.mean_slider);
+  const rawAttackShare = profile.metrics?.mean_slider;
+  const attackShare = rawAttackShare === null || rawAttackShare === undefined || rawAttackShare === "" ? null : Number(rawAttackShare);
   const history = profile.ranking?.elo_history || [];
   const showElo = Boolean(player.is_competitive);
   const currentElo = showElo ? (profile.ranking?.elo ?? profile.metrics?.current_elo ?? history[history.length - 1]) : null;
@@ -628,7 +636,7 @@ function renderProfile(profile) {
       </div>
       <div class="profile-role-card">
         <div><strong>Role balance</strong><span>Defense to attack tendency across this season</span></div>
-        ${Number.isFinite(attackShare) ? attackMeter(attackShare) : `<span class="subtle">No role data yet.</span>`}
+        ${attackMeter(attackShare)}
       </div>
       <div class="profile-insight-grid">
         <article><span>Most played partner</span><strong>${escapeHtml(relationText(profile.partners, "most_played"))}</strong></article>
