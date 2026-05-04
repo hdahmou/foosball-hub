@@ -2,7 +2,7 @@ import { request } from "./api.js";
 import { $, $$, hideMessage, showMessage, openModal, closeModal, escapeHtml } from "./dom.js";
 import { avatarSvg, refreshAvatars } from "./avatars.js";
 import { state } from "./state.js";
-import { playerName } from "./utils.js";
+import { eloLeague, playerName } from "./utils.js";
 import { setBusy, toast } from "./ui.js";
 import { track } from "./telemetry.js";
 
@@ -12,13 +12,32 @@ export function setSessionChangeHandler(handler) {
   onSessionChanged = typeof handler === "function" ? handler : async () => {};
 }
 
+function roundedElo(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const elo = Number(value);
+  return Number.isFinite(elo) ? Math.round(elo) : null;
+}
+
+function leagueBadge(value, extraClass = "") {
+  if (!Number.isFinite(Number(value))) return "";
+  const league = eloLeague(value);
+  const classes = ["league-badge", `league-${league.key}`, extraClass].filter(Boolean).join(" ");
+  return `<span class="${escapeHtml(classes)}" title="${escapeHtml(`${league.label} league`)}">${escapeHtml(league.label)}</span>`;
+}
+
 export function renderSession(error = null) {
   const pill = $("#sessionPill");
   if (pill) {
     pill.className = `status-pill ${error ? "bad" : state.authenticated ? "good" : "muted"}`;
-    const elo = Number(state.me?.current_elo);
-    const eloLabel = state.me?.is_competitive && Number.isFinite(elo) ? ` · ${Math.round(elo)} ELO` : "";
-    pill.textContent = error ? "Connection issue" : state.authenticated ? `Signed in as ${state.me?.username}${eloLabel}` : "Public view";
+    const elo = state.me?.is_competitive ? roundedElo(state.me?.current_elo) : null;
+    if (error) {
+      pill.textContent = "Connection issue";
+    } else if (state.authenticated) {
+      const eloLabel = elo === null ? "" : ` · ${elo} ELO`;
+      pill.innerHTML = `<span class="status-text">Signed in as ${escapeHtml(state.me?.username)}${escapeHtml(eloLabel)}</span>${elo === null ? "" : leagueBadge(elo, "league-badge-small")}`;
+    } else {
+      pill.textContent = "Public view";
+    }
   }
   $("#loginButton")?.classList.toggle("hidden", state.authenticated);
   $("#logoutButton")?.classList.toggle("hidden", !state.authenticated);
@@ -97,8 +116,10 @@ export function setSettingsPanel(panel = "competitive") {
 export function renderAccountPanel() {
   const identity = $("#accountIdentity");
   if (identity) {
+    const elo = state.me?.is_competitive ? roundedElo(state.me?.current_elo) : null;
+    const eloMarkup = elo === null ? "" : ` · ${elo} ELO ${leagueBadge(elo, "league-badge-small")}`;
     identity.innerHTML = state.me
-      ? `<div class="mini-player account-mini">${avatarSvg(playerName(state.me), "avatar account-avatar")}<span><strong>${escapeHtml(state.me.username)}</strong><span>${state.me.is_competitive ? "Competitive ranking enabled" : "Casual mode"}${state.me.is_competitive && Number.isFinite(Number(state.me.current_elo)) ? ` · ${Math.round(Number(state.me.current_elo))} ELO` : ""}</span></span></div>`
+      ? `<div class="mini-player account-mini">${avatarSvg(playerName(state.me), "avatar account-avatar")}<span><strong>${escapeHtml(state.me.username)}</strong><span>${state.me.is_competitive ? "Competitive ranking enabled" : "Casual mode"}${eloMarkup}</span></span></div>`
       : `<div class="empty-state">Sign in first.</div>`;
     refreshAvatars(identity);
   }

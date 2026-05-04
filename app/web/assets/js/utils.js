@@ -7,6 +7,15 @@ export function asNumber(value, fallback = 0) {
   return Number.isFinite(number) ? number : fallback;
 }
 
+export function eloLeague(value) {
+  const elo = Math.round(asNumber(value, 1000));
+  if (elo >= 1350) return { key: "gold", label: "Gold" };
+  if (elo >= 1200) return { key: "silver", label: "Silver" };
+  if (elo >= 1100) return { key: "bronze", label: "Bronze" };
+  if (elo >= 1050) return { key: "iron", label: "Iron" };
+  return { key: "wooden", label: "Wooden" };
+}
+
 export function percentage(value) {
   const number = Number(value);
   if (!Number.isFinite(number)) return "—";

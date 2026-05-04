@@ -2,7 +2,7 @@ import { request, statsSeasonQuery } from "./api.js";
 import { $, $$, escapeHtml, hideMessage, openModal, closeModal, showMessage, setText } from "./dom.js";
 import { avatarSvg, refreshAvatars } from "./avatars.js";
 import { ACTION_LABELS, IMPACTS, state } from "./state.js";
-import { asNumber, formatDate, formatDuration, formatRelativeSeconds, percentage, playerId, playerName, seasonLabel, signedNumber } from "./utils.js";
+import { asNumber, eloLeague, formatDate, formatDuration, formatRelativeSeconds, percentage, playerId, playerName, seasonLabel, signedNumber } from "./utils.js";
 import { renderPartnershipNetworkChart, renderProfileChart, resizeCharts } from "./charts.js?v=root-routes-20260504";
 import { track } from "./telemetry.js";
 
@@ -129,6 +129,25 @@ function formatStreak(value) {
   return `${match[2]}${match[1].toUpperCase()}`;
 }
 
+function roundedElo(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const elo = Number(value);
+  return Number.isFinite(elo) ? Math.round(elo) : null;
+}
+
+function leagueBadge(value, extraClass = "") {
+  if (!Number.isFinite(Number(value))) return "";
+  const league = eloLeague(value);
+  const classes = ["league-badge", `league-${league.key}`, extraClass].filter(Boolean).join(" ");
+  return `<span class="${escapeHtml(classes)}" title="${escapeHtml(`${league.label} league`)}">${escapeHtml(league.label)}</span>`;
+}
+
+function eloTextWithLeague(value, extraClass = "") {
+  const elo = roundedElo(value);
+  if (elo === null) return "—";
+  return `${elo} ELO ${leagueBadge(elo, extraClass)}`;
+}
+
 function streakValue(value) {
   const match = String(value || "").match(/^([WL])(\d+)/i);
   if (!match) return 0;
@@ -204,7 +223,7 @@ function renderLeaderboard(players) {
   if (podium) {
     podium.innerHTML = players.length
       ? players.slice(0, 3).map((player, index) => {
-          const elo = Math.round(asNumber(player.elo_score, 1000));
+          const elo = roundedElo(player.elo_score) ?? 1000;
           const medal = ["🥇", "🥈", "🥉"][index] || `#${index + 1}`;
           const streak = formatStreak(leaderboardStreakFor(player));
           return `
@@ -212,7 +231,7 @@ function renderLeaderboard(players) {
               <span class="medal">${medal}</span>
               ${avatarSvg(playerName(player), "avatar podium-avatar")}
               <strong>${escapeHtml(playerName(player))}</strong>
-              <span>${elo} ELO</span>
+              <span class="podium-elo">${elo} ELO ${leagueBadge(elo, "league-badge-small")}</span>
               <span class="streak-badge">${escapeHtml(streak)} streak</span>
             </button>
           `;
@@ -229,21 +248,25 @@ function renderLeaderboard(players) {
 
   const eloValues = players.map((player) => Math.round(asNumber(player.elo_score, 1000)));
   const leaderElo = Math.max(...eloValues, 1000);
-  const floorElo = Math.min(...eloValues, 1000);
-  const range = Math.max(1, leaderElo - floorElo);
   body.innerHTML = players.map((player, index) => {
-    const elo = Math.round(asNumber(player.elo_score, 1000));
+    const elo = roundedElo(player.elo_score) ?? 1000;
     const gap = index === 0 ? "leader" : `${Math.round(leaderElo - elo)} behind`;
-    const progress = Math.max(10, Math.min(100, Math.round(((elo - floorElo) / range) * 88) + 12));
     const streak = formatStreak(leaderboardStreakFor(player));
     return `
-      <button class="leaderboard-row" type="button" data-player-profile="${escapeHtml(playerId(player))}" aria-label="Open stats for ${escapeHtml(playerName(player))}">
-        <span class="rank-pill">#${index + 1}</span>
-        ${avatarSvg(playerName(player), "avatar leaderboard-avatar")}
+      <button class="leaderboard-row leaderboard-ranking-row" type="button" data-player-profile="${escapeHtml(playerId(player))}" aria-label="Open stats for ${escapeHtml(playerName(player))}">
+        <span class="leaderboard-rank-group">
+          <span class="rank-pill">#${index + 1}</span>
+          ${avatarSvg(playerName(player), "avatar leaderboard-avatar")}
+        </span>
         <span class="leaderboard-main">
-          <strong>${escapeHtml(playerName(player))}</strong>
-          <small>${escapeHtml(streak)} streak · ${escapeHtml(gap)}</small>
-          <span class="leaderboard-progress" aria-label="Relative ELO position"><span style="width:${progress}%"></span></span>
+          <span class="leaderboard-title-line">
+            <strong>${escapeHtml(playerName(player))}</strong>
+            ${leagueBadge(elo, "league-badge-small")}
+          </span>
+          <span class="leaderboard-meta">
+            <span>${escapeHtml(streak)} streak</span>
+            <span>${escapeHtml(gap)}</span>
+          </span>
         </span>
         <span class="leaderboard-elo"><strong>${elo}</strong><span>ELO</span></span>
       </button>
@@ -698,7 +721,7 @@ function renderProfileGames(profile) {
         <span>With ${escapeHtml(playerName(game.teammate))} vs ${escapeHtml(renderOpponentNames(game))}</span>
       </div>
       <div class="profile-game-actions">
-        ${showElo ? `<span>${Number.isFinite(Number(game.elo_after)) ? Math.round(Number(game.elo_after)) : "—"} ELO</span>` : ""}
+        ${showElo ? `<span class="profile-game-elo">${eloTextWithLeague(game.elo_after, "league-badge-small")}</span>` : ""}
         <button class="ghost-button small" type="button" data-game-detail="${escapeHtml(game.game_id)}">Details</button>
       </div>
     </article>
@@ -721,6 +744,7 @@ function renderProfile(profile) {
   const history = profile.ranking?.elo_history || [];
   const showElo = Boolean(player.is_competitive);
   const currentElo = showElo ? (profile.ranking?.elo ?? profile.metrics?.current_elo ?? history[history.length - 1]) : null;
+  const currentEloRounded = roundedElo(currentElo);
   const rolePerformance = profile.metrics?.role_performance || {};
   const longestStreak = profile.metrics?.longest_win_streak;
   const rankText = profile.ranking?.rank ? `Rank #${profile.ranking.rank}` : showElo ? "Competitive · unranked" : "Casual profile";
@@ -737,7 +761,7 @@ function renderProfile(profile) {
             <span>${escapeHtml(rankText)}</span>
           </span>
         </div>
-        ${showElo ? `<div class="profile-elo-pill"><strong>${Number.isFinite(Number(currentElo)) ? Math.round(Number(currentElo)) : "—"}</strong><span>Current ELO</span></div>` : `<div class="profile-elo-pill casual"><strong>Casual</strong><span>No ELO shown</span></div>`}
+        ${showElo ? `<div class="profile-elo-pill"><strong>${currentEloRounded ?? "—"}</strong><span>Current ELO</span>${currentEloRounded === null ? "" : leagueBadge(currentEloRounded)}</div>` : `<div class="profile-elo-pill casual"><strong>Casual</strong><span>No ELO shown</span></div>`}
       </div>
       <div class="profile-metric-grid">
         <article><span>Record</span><strong>${wins}–${losses}</strong><small>${escapeHtml(winRateText)} win rate</small></article>

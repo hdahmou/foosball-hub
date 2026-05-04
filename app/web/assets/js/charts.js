@@ -1,6 +1,6 @@
 import { $ } from "./dom.js";
 import { afterNextPaint } from "./ui.js";
-import { asNumber } from "./utils.js";
+import { asNumber, eloLeague } from "./utils.js";
 
 const chartInstances = new Map();
 const pendingOptions = new Map();
@@ -257,8 +257,10 @@ export function renderProfileChart(history = [], games = [], onGamePointClick = 
       formatter: (items = []) => {
         const item = Array.isArray(items) ? items[0] : items;
         const data = item?.data || {};
+        const league = eloLeague(data.value);
+        const leagueMarkup = `<span class="league-badge league-${escapeTooltipHtml(league.key)} league-badge-tooltip">${escapeTooltipHtml(league.label)}</span>`;
         const suffix = data.game_id ? "<br/>Click to open game details" : "";
-        return `${data.label || item?.axisValue || "Game"}: <strong>${data.value}</strong> ELO${suffix}`;
+        return `${data.label || item?.axisValue || "Game"}: <strong>${data.value}</strong> ELO ${leagueMarkup}${suffix}`;
       },
     },
     grid: { left: 48, right: 16, top: 20, bottom: 36 },
