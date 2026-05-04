@@ -415,13 +415,7 @@ function renderPartnershipNetwork() {
     return renderPartnershipNetwork();
   }
   const summary = $("#networkSummary");
-  if (summary) {
-    const totalEdges = allRows.length;
-    const shownEdges = rows.length;
-    const totalGames = rows.reduce((sum, row) => sum + asNumber(row.games), 0);
-    const focusText = state.networkFocusedPlayerName ? ` for ${state.networkFocusedPlayerName}` : "";
-    summary.textContent = totalEdges ? `Showing ${shownEdges} of ${totalEdges} ${copy.edge}${totalEdges === 1 ? "" : "s"}${focusText} · ${totalGames} ${copy.total}` : copy.empty;
-  }
+  if (summary) summary.textContent = "";
   setText("#networkHelp", copy.help);
   updateNetworkModeButtons(mode);
   updateNetworkFocusButton(state.networkFocusedPlayerName);

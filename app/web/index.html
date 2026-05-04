@@ -317,11 +317,13 @@
                         <button type="button" data-network-mode="with" aria-pressed="false">With</button>
                         <button type="button" data-network-mode="against" aria-pressed="false">Against</button>
                       </div>
-                      <button id="networkFocusClear" class="ghost-button small hidden" type="button" data-network-focus-clear>Show all links</button>
                       <span id="networkSummary" class="subtle"></span>
                     </div>
                   </div>
-                  <div id="partnershipNetworkChart" class="chart-box network-chart" aria-label="Relationship network chart"></div>
+                  <div class="network-chart-shell">
+                    <div id="partnershipNetworkChart" class="chart-box network-chart" aria-label="Relationship network chart"></div>
+                    <button id="networkFocusClear" class="ghost-button small network-focus-clear hidden" type="button" data-network-focus-clear>Show all links</button>
+                  </div>
                   <p id="networkHelp" class="network-help">Thicker links mean more shared games. Click a player to focus on their connections.</p>
                 </article>
 
