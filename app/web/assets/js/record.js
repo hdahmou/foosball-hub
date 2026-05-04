@@ -332,7 +332,7 @@ function actorEntries(game) {
 }
 
 function targetLabel(gameType) {
-  return gameType === STRICT_GAME_TYPE ? `Target ${STRICT_TARGET}+` : "Free scoring";
+  return `Save at ${STRICT_TARGET}+`;
 }
 
 export function updateGameTypeControls() {
@@ -388,12 +388,6 @@ function recomputeGame() {
     const delta = actionDelta(action);
     game.scores.red += delta.red;
     game.scores.blue += delta.blue;
-    if (game.gameType === STRICT_GAME_TYPE && (game.scores.red >= STRICT_TARGET || game.scores.blue >= STRICT_TARGET)) {
-      game.locked = true;
-      game.durationSeconds = action.offset_time;
-      game.elapsedBase = action.offset_time;
-      game.paused = false;
-    }
   }
 }
 
@@ -401,8 +395,9 @@ function scoringActionsCount(game) {
   return (game?.actions || []).filter((action) => action.name !== "swap_players").length;
 }
 
-function strictComplete(game) {
-  return game?.gameType === STRICT_GAME_TYPE && (game.scores.red >= STRICT_TARGET || game.scores.blue >= STRICT_TARGET);
+function gameCanBeSaved(game) {
+  if (!game) return false;
+  return game.scores.red !== game.scores.blue && Math.max(game.scores.red, game.scores.blue) >= STRICT_TARGET;
 }
 
 function renderTablePlayers(game = state.currentGame) {
@@ -444,10 +439,10 @@ export function renderRecordPreview() {
   $(".record-layout")?.classList.add("setup-only");
   $("#foosballTable")?.classList.add("preview-mode");
   const gameType = Number($("#gameTypeSelect")?.value || 0);
-  const targetScore = gameType === STRICT_GAME_TYPE ? STRICT_TARGET : null;
+  const targetScore = STRICT_TARGET;
   setText("#liveGameType", gameType === STRICT_GAME_TYPE ? "Strict" : "Preview");
   setText("#scoreTargetLabel", targetLabel(gameType));
-  setText("#scoreTarget", targetScore === null ? "Free" : String(targetScore));
+  setText("#scoreTarget", String(targetScore));
   setText("#redScore", "0");
   setText("#blueScore", "0");
   setText("#liveClock", "00:00");
@@ -478,15 +473,15 @@ export function renderLiveGame() {
   setText("#redScore", String(game.scores.red));
   setText("#blueScore", String(game.scores.blue));
   setText("#scoreTargetLabel", targetLabel(game.gameType));
-  setText("#scoreTarget", game.targetScore === null ? "Free" : String(game.targetScore));
-  $("#strictStopNotice")?.classList.toggle("hidden", !strictComplete(game));
+  setText("#scoreTarget", String(game.targetScore));
+  $("#strictStopNotice")?.classList.toggle("hidden", !gameCanBeSaved(game));
   const scoringCount = scoringActionsCount(game);
   setText("#actionCount", `${scoringCount} scoring event${scoringCount === 1 ? "" : "s"}`);
 
   const paused = Boolean(game.paused);
   const locked = Boolean(game.locked);
   $("#undoButton").disabled = game.actions.length === 0;
-  $("#saveGameButton").disabled = game.gameType === STRICT_GAME_TYPE ? !strictComplete(game) : scoringActionsCount(game) === 0;
+  $("#saveGameButton").disabled = !gameCanBeSaved(game);
   $("#swapRedButton").disabled = locked || paused;
   $("#swapBlueButton").disabled = locked || paused;
   $("#pauseGameButton")?.classList.toggle("hidden", paused || locked);
@@ -669,13 +664,6 @@ export function addScoringAction(actionName) {
   pulseScore(side);
   if (navigator.vibrate) navigator.vibrate(18);
 
-  if (game.gameType === STRICT_GAME_TYPE && (nextRed >= STRICT_TARGET || nextBlue >= STRICT_TARGET)) {
-    game.locked = true;
-    game.durationSeconds = action.offset_time;
-    game.elapsedBase = action.offset_time;
-    game.paused = false;
-    stopTimer();
-  }
   renderLiveGame();
 }
 
@@ -694,7 +682,7 @@ export function startGame() {
   try {
     const ids = validateSetup();
     const gameType = Number($("#gameTypeSelect")?.value || 0);
-    const targetScore = gameType === STRICT_GAME_TYPE ? STRICT_TARGET : null;
+    const targetScore = STRICT_TARGET;
     const initialPlayers = buildInitialPlayers(ids);
     state.currentGame = {
       startedAt: new Date().toISOString(),
@@ -800,6 +788,9 @@ export function resumeDraft() {
     state.currentGame.selectedActor = null;
     track("record.draft_resume", { actions: state.currentGame.actions?.length || 0 });
     recomputeGame();
+    if (!state.currentGame.paused && !state.currentGame.startedMs) {
+      state.currentGame.startedMs = Date.now();
+    }
     if (!state.currentGame.locked && !state.currentGame.paused) startTimer();
     hideMessage("#recorderMessage");
     checkDraft();
@@ -819,8 +810,8 @@ export function discardDraft() {
 export async function saveGame() {
   const game = state.currentGame;
   if (!game) return;
-  if (game.gameType === STRICT_GAME_TYPE && !strictComplete(game)) {
-    showMessage("#recorderMessage", "Strict games can only be saved once a side reaches at least 10.", "error");
+  if (!gameCanBeSaved(game)) {
+    showMessage("#recorderMessage", "Games can only be saved once one side reaches at least 10 and the score is not tied.", "error");
     return;
   }
   if (scoringActionsCount(game) === 0) {
@@ -831,7 +822,7 @@ export async function saveGame() {
   const payload = {
     started_at: game.startedAt,
     game_type: game.gameType === STRICT_GAME_TYPE ? "strict" : "free",
-    duration_seconds: Math.floor(game.gameType === STRICT_GAME_TYPE ? game.durationSeconds : currentElapsed()),
+    duration_seconds: Math.floor(currentElapsed()),
     teams: {
       red: {
         attack: playerId(game.initialPlayers.red.attack),

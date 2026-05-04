@@ -109,7 +109,7 @@ export function renderHomeStats(publicStats = {}) {
       metricCard("Goals", totalPoints, "All recorded scoring events"),
       metricCard("Players", playerCount || "—", "More players means more fun!"),
       metricCard("Average time", avgDuration ? formatDuration(avgDuration) : "—", "Typical match length"),
-      metricCard("Strict games", percentage(metrics.strict_share), "Stops once a side reaches 10"),
+      metricCard("Strict games", percentage(metrics.strict_share), "Recorded as strict games"),
     ].join("");
   }
 

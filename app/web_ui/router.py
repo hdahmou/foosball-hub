@@ -14,7 +14,7 @@ from psycopg2.pool import SimpleConnectionPool
 from app.api.dependencies import get_db_pool, get_settings
 from app.core.config import Settings
 from app.core.exceptions import handle_db_error
-from app.modules.games.encoder import STRICT_GAME_TYPE_ID, STRICT_TARGET_SCORE, encode_game_message
+from app.modules.games.encoder import STRICT_GAME_TYPE_ID, encode_game_message
 from app.modules.games.errors import InvalidMessageError
 from app.modules.games.service import Service as GameService
 from app.modules.logs.schemas import TelemetryBatchRequest, TelemetryEventRequest
@@ -773,11 +773,6 @@ def _create_encoded_live_game(
     actions = [action.model_dump() for action in game.actions]
     started_at = _safe_datetime(game.started_at or datetime.now())
     duration_seconds = game.duration_seconds
-    if game.game_type == STRICT_GAME_TYPE_ID:
-        duration_seconds = min(
-            duration_seconds,
-            max((_as_int(action.get("offset_time")) for action in actions), default=duration_seconds),
-        )
     message = encode_game_message(
         start_time=started_at,
         red_attack_id=game.red_attack_id,

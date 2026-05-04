@@ -49,7 +49,6 @@ class Service:
             validate_live_actions(
                 game_type=int(parsed_game["game_type"]),
                 actions=game_actions,
-                enforce_strict_completion=True,
             )
             red_score, blue_score = self._calculate_scores(game_actions, action_types)
             game_date = parsed_game["game_date"]

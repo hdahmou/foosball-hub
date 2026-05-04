@@ -167,7 +167,7 @@
                   Game type
                   <select id="gameTypeSelect">
                     <option value="0">Free game</option>
-                    <option value="1">Strict to 10+</option>
+                    <option value="1">Strict game</option>
                   </select>
                 </label>
               </div>
@@ -189,7 +189,7 @@
             <section id="tableStage" class="table-stage hidden" aria-live="polite">
               <div class="score-strip">
                 <div class="score-chip red-score"><span>Red</span><strong id="redScore">0</strong></div>
-                <div class="score-chip timer-chip"><span id="liveGameType">Preview</span><strong id="liveClock">00:00</strong><small id="scoreTargetLabel">Free scoring</small></div>
+                <div class="score-chip timer-chip"><span id="liveGameType">Preview</span><strong id="liveClock">00:00</strong><small id="scoreTargetLabel">Save at 10+</small></div>
                 <div class="score-chip blue-score"><span>Blue</span><strong id="blueScore">0</strong></div>
               </div>
 
@@ -214,7 +214,7 @@
                 <div id="tableActionPopover" class="table-action-popover hidden" aria-live="polite"></div>
               </div>
 
-              <div id="strictStopNotice" class="message success hidden">Strict game complete. The table stops at 10 or more.</div>
+              <div id="strictStopNotice" class="message success hidden">Game can be saved now. You can keep scoring or save it.</div>
 
               <div id="liveControls" class="live-controls hidden">
                 <div id="playerActionSheet" class="player-action-sheet hidden">

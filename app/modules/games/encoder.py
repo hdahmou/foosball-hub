@@ -12,7 +12,8 @@ from app.modules.games.errors import InvalidMessageError
 BASE64_CHARS = string.ascii_uppercase + string.ascii_lowercase + string.digits + "-_"
 MAX_TWO_DIGIT_VALUE = 64**2 - 1
 STRICT_GAME_TYPE_ID = 1
-STRICT_TARGET_SCORE = 10
+MIN_COMPLETED_SCORE = 10
+STRICT_TARGET_SCORE = MIN_COMPLETED_SCORE
 
 _ID_ACTION_TYPE_MAP = json.loads(
     Path(__file__).with_name("id_action_type_map.json").read_text(encoding="utf-8-sig")
@@ -84,7 +85,6 @@ def validate_live_actions(
     *,
     game_type: int,
     actions: list[dict[str, Any]],
-    enforce_strict_completion: bool = True,
 ) -> None:
     if not actions:
         raise InvalidMessageError("Game message does not contain any actions")
@@ -95,7 +95,6 @@ def validate_live_actions(
     previous_offset = -1
     red_score = 0
     blue_score = 0
-    strict_target_reached = False
 
     for action in actions:
         try:
@@ -113,23 +112,14 @@ def validate_live_actions(
         if name not in ACTION_IMPACTS:
             raise InvalidMessageError(f"Unknown action type: {name}")
 
-        if strict_target_reached:
-            raise InvalidMessageError("Strict games stop immediately when a side reaches at least 10")
-
         red_delta, blue_delta = action_score_delta(action)
-        next_red_score = red_score + red_delta
-        next_blue_score = blue_score + blue_delta
+        red_score += red_delta
+        blue_score += blue_delta
 
-        if game_type == STRICT_GAME_TYPE_ID:
-            strict_target_reached = (
-                next_red_score >= STRICT_TARGET_SCORE or next_blue_score >= STRICT_TARGET_SCORE
-            )
-
-        red_score = next_red_score
-        blue_score = next_blue_score
-
-    if game_type == STRICT_GAME_TYPE_ID and enforce_strict_completion and not strict_target_reached:
-        raise InvalidMessageError("Strict games must reach at least 10 before saving")
+    if red_score == blue_score:
+        raise InvalidMessageError("A game cannot be saved as a draw")
+    if max(red_score, blue_score) < MIN_COMPLETED_SCORE:
+        raise InvalidMessageError("A game can only be saved once a side reaches at least 10")
 
 
 def encode_game_message(

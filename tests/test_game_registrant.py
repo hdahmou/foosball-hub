@@ -50,7 +50,10 @@ def _parsed_game():
         "game_date": datetime(2026, 5, 1, 20, 15),
         "game_type": 0,
         "game_duration": 30,
-        "game_actions": [{"name": "goal", "side": "red", "position": "attack", "offset_time": 10}],
+        "game_actions": [
+            {"name": "goal", "side": "red", "position": "attack", "offset_time": second}
+            for second in range(1, 11)
+        ],
         "players_initial_position": [
             {"id": 1, "side": "red", "position": "attack"},
             {"id": 2, "side": "red", "position": "defense"},
@@ -69,7 +72,10 @@ def _live_game_request():
         game_type=0,
         started_at=datetime(2026, 5, 1, 20, 15),
         duration_seconds=30,
-        actions=[LiveActionRequest(name="goal", side="red", position="attack", offset_time=10)],
+        actions=[
+            LiveActionRequest(name="goal", side="red", position="attack", offset_time=second)
+            for second in range(1, 11)
+        ],
     )
 
 
