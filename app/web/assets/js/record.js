@@ -400,6 +400,18 @@ function gameCanBeSaved(game) {
   return game.scores.red !== game.scores.blue && Math.max(game.scores.red, game.scores.blue) >= STRICT_TARGET;
 }
 
+function roleBadgeMarkup(position) {
+  const isAttack = position === "attack";
+  const paths = isAttack
+    ? `<path d="M14.5 17.5 3 6V3h3l11.5 11.5"></path><path d="m13 19 6-6"></path><path d="m16 16 4 4"></path><path d="m19 21 2-2"></path>`
+    : `<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"></path>`;
+  return `
+    <span class="table-role-badge ${isAttack ? "attack" : "defense"}" aria-hidden="true">
+      <svg viewBox="0 0 24 24" focusable="false">${paths}</svg>
+    </span>
+  `;
+}
+
 function renderTablePlayers(game = state.currentGame) {
   const container = $("#tablePlayers");
   if (!container) return;
@@ -410,13 +422,16 @@ function renderTablePlayers(game = state.currentGame) {
     const player = entry.player || {};
     const role = entry.position === "attack" ? "Attack" : "Defense";
     const buttonContent = `
-      ${avatarSvg(playerName(player), "avatar table-avatar")}
+      <span class="table-avatar-wrap">
+        ${avatarSvg(playerName(player), "avatar table-avatar")}
+        ${roleBadgeMarkup(entry.position)}
+      </span>
       <strong>${escapeHtml(playerName(player))}</strong>
-      <span>${escapeHtml(role)}</span>
+      <span class="table-role-label">${escapeHtml(role)}</span>
     `;
     return `
-      <div class="table-player ${escapeHtml(entry.side)} ${selected ? "selected" : ""}" data-position="${escapeHtml(key)}">
-        ${game ? `<button type="button" data-actor="${escapeHtml(key)}" ${game.locked ? "disabled" : ""} aria-label="Select ${escapeHtml(playerName(player))}">${buttonContent}</button>` : buttonContent}
+      <div class="table-player ${escapeHtml(entry.side)} ${selected ? "selected" : ""}" data-position="${escapeHtml(key)}" data-role="${escapeHtml(entry.position)}">
+        ${game ? `<button type="button" data-actor="${escapeHtml(key)}" ${game.locked ? "disabled" : ""} aria-label="Select ${escapeHtml(playerName(player))}, ${escapeHtml(role)}">${buttonContent}</button>` : buttonContent}
       </div>
     `;
   }).join("");

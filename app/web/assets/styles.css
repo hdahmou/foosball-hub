@@ -2607,6 +2607,51 @@ tr:last-child td { border-bottom: 0; }
   background:
     linear-gradient(145deg, oklch(31% 0.13 22 / 0.98), oklch(17% 0.06 252 / 0.98));
 }
+.table-player .table-avatar-wrap {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: fit-content;
+  color: inherit;
+  font-size: initial;
+  line-height: 0;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.table-player .table-role-badge {
+  position: absolute;
+  right: -6px;
+  bottom: -5px;
+  display: grid;
+  place-items: center;
+  width: clamp(22px, 2.3vw, 30px);
+  aspect-ratio: 1;
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  background: oklch(14% 0.04 252 / 0.94);
+  box-shadow: 0 8px 16px oklch(8% 0.03 252 / 0.34);
+  pointer-events: none;
+}
+.table-player .table-role-badge.attack {
+  color: var(--amber);
+  border-color: oklch(82% 0.15 82 / 0.58);
+  background: oklch(20% 0.06 82 / 0.96);
+}
+.table-player .table-role-badge.defense {
+  color: var(--green);
+  border-color: oklch(74% 0.14 154 / 0.56);
+  background: oklch(20% 0.06 154 / 0.96);
+}
+.table-player .table-role-badge svg {
+  display: block;
+  width: 70%;
+  height: 70%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .setup-assignment.blue {
   background:
     linear-gradient(145deg, oklch(21% 0.078 238 / 0.92), oklch(13% 0.046 252 / 0.92));
