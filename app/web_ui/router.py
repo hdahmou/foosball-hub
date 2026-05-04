@@ -1051,7 +1051,7 @@ def home_bootstrap(
                 for season in seasons
             ],
             "public_stats": _build_public_stats(games, player_count=len(players)),
-            "contact_email": getattr(settings, "contact_email", "hicham.dahmou@isc.cnrs.fr"),
+            "contact_email": settings.contact_email,
         }
     except (SeasonNotFoundError, NoSeasonError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))

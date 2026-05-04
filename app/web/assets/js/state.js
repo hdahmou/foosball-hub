@@ -53,7 +53,7 @@ export const state = {
   setupIds: null,
   activeSetupKey: null,
   players: [],
-  contactEmail: "hicham.dahmou@isc.cnrs.fr",
+  contactEmail: "",
   homeChartIndex: 0,
   publicStats: null,
   privateDashboard: null,

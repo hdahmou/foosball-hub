@@ -62,5 +62,5 @@ def get_settings() -> Settings:
         app_client_secret_key=app_client_secret_key,
         cookie_secret_key=cookie_secret_key,
         admin_token=_require_env("ADMIN_TOKEN"),
-        contact_email=os.getenv("CONTACT_EMAIL", "hicham.dahmou@isc.cnrs.fr").strip() or "hicham.dahmou@isc.cnrs.fr",
+        contact_email=_require_env("CONTACT_EMAIL"),
     )

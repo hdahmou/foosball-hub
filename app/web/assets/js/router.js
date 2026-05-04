@@ -115,6 +115,7 @@ export async function renderRoute(route = routeFromLocation(), { force = false }
 
   if (route === "/terms") {
     $("#termsPage")?.classList.remove("hidden");
+    await loadHomeBootstrap({ force: false, silent: true });
     finalizeRoute("Terms of Use");
     return;
   }

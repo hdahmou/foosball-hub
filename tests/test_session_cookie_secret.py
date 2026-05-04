@@ -175,6 +175,14 @@ class CookieSecretSettingsTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "different"):
                 get_settings()
 
+    def test_missing_contact_email_fails_configuration(self):
+        env = _required_env()
+        del env["CONTACT_EMAIL"]
+
+        with patch.dict(os.environ, env, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "CONTACT_EMAIL"):
+                get_settings()
+
 
 class _PlayerRepository:
     def get_player_profile_meta(self, player_id):
@@ -223,6 +231,7 @@ def _required_env():
         "APP_CLIENT_SECRET_KEY": APP_SECRET,
         "COOKIE_SECRET_KEY": COOKIE_SECRET,
         "ADMIN_TOKEN": "admin-token",
+        "CONTACT_EMAIL": "admin@example.test",
     }
 
 

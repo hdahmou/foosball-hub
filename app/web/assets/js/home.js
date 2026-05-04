@@ -1,4 +1,4 @@
-import { $, escapeHtml, hideMessage, setText, showMessage } from "./dom.js";
+import { $, $$, escapeHtml, hideMessage, setText, showMessage } from "./dom.js";
 import { applySessionPayload, renderSession } from "./session.js";
 import { asNumber, formatDuration, percentage, plural } from "./utils.js";
 import { renderHourlyDistributionChart, renderWinnerChart } from "./charts.js?v=root-routes-20260504";
@@ -67,18 +67,26 @@ function renderFacts(selector, facts = []) {
 }
 
 function renderContact() {
-  const email = state.contactEmail || "hicham.dahmou@isc.cnrs.fr";
-  const link = $("#contactEmailLink");
-  if (link) {
+  const email = state.contactEmail || "";
+  $$("[data-contact-email-link]").forEach((link) => {
+    if (!email) {
+      link.removeAttribute("href");
+      link.textContent = "Email the admin";
+      return;
+    }
     link.href = `mailto:${encodeURIComponent(email)}`;
-    link.textContent = `Email ${email}`;
-  }
+    link.textContent = link.id === "contactEmailLink" ? `Email ${email}` : email;
+  });
 }
 
 export function submitContact(event) {
   event.preventDefault();
   track("home.contact_submit", { route: state.route }, { flushNow: true });
-  const email = state.contactEmail || "hicham.dahmou@isc.cnrs.fr";
+  const email = state.contactEmail || "";
+  if (!email) {
+    showMessage("#publicStatsMessage", "Contact email is not configured.", "error");
+    return;
+  }
   const subject = $("#contactSubject")?.value || "Foosball Hub question";
   const body = $("#contactBody")?.value || "";
   track("home.contact_mailto_opened", {}, { flushNow: true });
@@ -144,8 +152,8 @@ export async function loadHomeBootstrap({ force = false, silent = false } = {}) 
     state.seasons = data.seasons || [];
     state.publicStats = data.public_stats || {};
     state.contactEmail = data.contact_email || state.contactEmail;
-    renderHomeStats(state.publicStats);
     renderContact();
+    renderHomeStats(state.publicStats);
     state.loaded.home = true;
   } catch (error) {
     if (!silent) {
