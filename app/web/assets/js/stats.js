@@ -120,6 +120,21 @@ function streakValue(value) {
   return match[1].toUpperCase() === "W" ? magnitude : -magnitude;
 }
 
+const COMPETITIVE_CONTRIBUTION_KEYS = new Set(["win_rate", "point_swing", "streak"]);
+
+function competitiveContributionIds() {
+  return new Set((state.privateDashboard?.competitive_players || []).map((player) => String(playerId(player))));
+}
+
+function isCompetitiveContribution(row) {
+  if (row?.is_competitive === true) return true;
+  return competitiveContributionIds().has(String(playerId(row)));
+}
+
+function competitiveContributionCell(row, value) {
+  return isCompetitiveContribution(row) ? value : `<span class="subtle">█████</span>`;
+}
+
 function contributionSortValue(row, key) {
   if (key === "player") return playerName(row).toLowerCase();
   if (key === "win_rate") return asNumber(row.win_rate, -1);
@@ -133,6 +148,11 @@ function sortedContributionRows(rows) {
   const sort = state.contributionSort || { key: "games", direction: "desc" };
   const direction = sort.direction === "asc" ? 1 : -1;
   return [...rows].sort((a, b) => {
+    if (COMPETITIVE_CONTRIBUTION_KEYS.has(sort.key)) {
+      const aCompetitive = isCompetitiveContribution(a);
+      const bCompetitive = isCompetitiveContribution(b);
+      if (aCompetitive !== bCompetitive) return aCompetitive ? -1 : 1;
+    }
     const av = contributionSortValue(a, sort.key);
     const bv = contributionSortValue(b, sort.key);
     if (typeof av === "string" || typeof bv === "string") return String(av).localeCompare(String(bv)) * direction;
@@ -263,10 +283,10 @@ function renderContributionTable(rows) {
     <tr>
       <td data-label="Player">${playerLine(row, "", "avatar table-list-avatar")}</td>
       <td data-label="Games">${row.games}</td>
-      <td data-label="Win rate">${percentage(row.win_rate)}</td>
-      <td data-label="Point swing">${signedNumber(row.point_swing)}</td>
+      <td data-label="Win rate">${competitiveContributionCell(row, percentage(row.win_rate))}</td>
+      <td data-label="Point swing">${competitiveContributionCell(row, signedNumber(row.point_swing))}</td>
       <td data-label="Role balance">${attackMeter(row.attack_share)}</td>
-      <td data-label="Streak">${escapeHtml(row.current_streak || "—")}</td>
+      <td data-label="Streak">${competitiveContributionCell(row, escapeHtml(row.current_streak || "—"))}</td>
     </tr>
   `).join("") : `<tr><td colspan="6">No player contribution rows yet.</td></tr>`;
 }
