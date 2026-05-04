@@ -1909,13 +1909,7 @@ tr:last-child td { border-bottom: 0; }
   scrollbar-width: thin;
 }
 .match-event-feed::before {
-  content: "";
-  position: absolute;
-  left: 30px;
-  top: 6px;
-  bottom: 6px;
-  width: 2px;
-  background: var(--line);
+  display: none;
 }
 .match-event {
   position: relative;
@@ -1924,6 +1918,18 @@ tr:last-child td { border-bottom: 0; }
   gap: var(--space-3);
   align-items: start;
 }
+.match-event::before {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  left: 30px;
+  top: calc(-1 * var(--space-3));
+  bottom: calc(-1 * var(--space-3));
+  width: 2px;
+  background: var(--line);
+}
+.match-event:first-child::before { top: 22px; }
+.match-event:last-child::before { bottom: calc(100% - 22px); }
 .match-event-rail {
   position: relative;
   z-index: 1;
@@ -2004,7 +2010,7 @@ tr:last-child td { border-bottom: 0; }
   .table-player[data-position="red:attack"] { left: 70%; top: 75%; }
   .match-flow-heading { display: grid; }
   .match-event { grid-template-columns: 54px minmax(0, 1fr); gap: var(--space-2); }
-  .match-event-feed::before { left: 25px; }
+  .match-event::before { left: 25px; }
   .match-event-dot { width: 36px; }
   .match-event-main { display: grid; }
   .match-event-score { justify-self: start; }
@@ -2259,7 +2265,7 @@ tr:last-child td { border-bottom: 0; }
 .profile-elo-pill span,
 .profile-metric-grid article > span,
 .profile-insight-grid article > span,
-.profile-role-card span {
+.role-panel-kicker {
   color: var(--ink-muted);
   font-size: 0.78rem;
   font-weight: 900;
@@ -2298,11 +2304,87 @@ tr:last-child td { border-bottom: 0; }
   white-space: nowrap;
 }
 .profile-role-card {
-  grid-template-columns: minmax(0, 0.8fr) minmax(220px, 1fr);
-  align-items: center;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  align-items: stretch;
   margin-top: var(--space-3);
 }
 .profile-role-card .role-meter { min-width: 0; }
+.role-panel {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+}
+.role-panel:first-child {
+  padding-right: var(--space-4);
+}
+.role-panel + .role-panel {
+  padding-left: var(--space-4);
+  border-left: 1px solid var(--line);
+}
+.role-panel-head {
+  display: grid;
+  gap: 4px;
+}
+.role-panel-head strong {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 1.25rem;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.role-panel-head small {
+  color: var(--ink-muted);
+  line-height: 1.35;
+}
+.role-usage-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.role-usage-split span {
+  display: grid;
+  gap: 2px;
+}
+.role-usage-split span:last-child { text-align: right; }
+.role-usage-split strong {
+  color: var(--ink);
+  font-size: 1.05rem;
+}
+.role-usage-split small,
+.role-performance-row small {
+  color: var(--ink-muted);
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+.role-performance-list {
+  display: grid;
+  border-top: 1px solid var(--line);
+}
+.role-performance-row {
+  display: grid;
+  grid-template-columns: minmax(86px, 1fr) auto minmax(52px, auto);
+  gap: var(--space-3);
+  align-items: baseline;
+  min-width: 0;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--line);
+}
+.role-performance-row span {
+  color: var(--ink);
+  font-weight: 900;
+}
+.role-performance-row strong {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.role-performance-row small {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
 .match-event-card .action-position-snapshot { grid-column: 1 / -1; }
 .match-event.red .match-event-card {
   border-color: oklch(67% 0.21 22 / 0.34);
@@ -2324,6 +2406,15 @@ tr:last-child td { border-bottom: 0; }
 @media (max-width: 720px) {
   .profile-hero-card,
   .profile-role-card { grid-template-columns: 1fr; }
+  .role-panel:first-child {
+    padding-right: 0;
+  }
+  .role-panel + .role-panel {
+    padding-left: 0;
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
   .profile-elo-pill { justify-items: start; place-items: start; }
   .network-heading-actions { justify-items: stretch; width: 100%; }
   .network-chart { min-height: 360px; height: 54svh; }
@@ -2376,10 +2467,10 @@ tr:last-child td { border-bottom: 0; }
   overflow: hidden;
 }
 .profile-metric-grid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .profile-insight-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .profile-metric-grid article,
 .profile-insight-grid article,

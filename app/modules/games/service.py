@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections import Counter
 from typing import Any
 
 from psycopg2.pool import SimpleConnectionPool
@@ -10,6 +9,7 @@ from app.modules.games.encoder import validate_live_actions
 from app.modules.games.errors import InvalidMessageError, NotFoundError
 from app.modules.games.parser import parse_game_string
 from app.modules.games.repository import Repository
+from app.modules.games.role_metrics import build_role_usage_by_player_game
 from app.modules.seasons.repository import get_selected_season, season_contains_datetime
 
 
@@ -57,20 +57,21 @@ class Service:
             if not season_contains_datetime(latest_season, game_date):
                 raise InvalidMessageError("Game date does not fit in the latest season")
 
+            game_duration = parsed_game.get("game_duration") or game_actions[-1]["offset_time"]
             game_id = self.repository.insert_game_entry(
                 game_type=parsed_game["game_type"],
                 game_date=game_date,
                 season_id=latest_season["id"],
                 red_score=red_score,
                 blue_score=blue_score,
-                game_duration=parsed_game.get("game_duration") or game_actions[-1]["offset_time"],
+                game_duration=game_duration,
                 registered_by_player_id=registered_by_player_id,
             )
             player_game_ids = self.repository.insert_player_game_entries(
                 game_id=game_id,
                 players_initial_position=parsed_game["players_initial_position"],
             )
-            actions, in_team_position_time = self._build_processed_actions_and_position_history(
+            actions, _ = self._build_processed_actions_and_position_history(
                 game_actions=game_actions,
                 player_game_ids=player_game_ids,
                 players_initial_position=parsed_game["players_initial_position"],
@@ -78,7 +79,12 @@ class Service:
             )
             self.repository.insert_actions(actions)
             self.repository.update_player_game_position_times(
-                self._build_position_stats(in_team_position_time)
+                self._build_position_stats(
+                    game_actions=game_actions,
+                    player_game_ids=player_game_ids,
+                    players_initial_position=parsed_game["players_initial_position"],
+                    game_duration=game_duration,
+                )
             )
             self.repository.link_user_message_to_game(message_id=message_id, game_id=game_id)
 
@@ -127,8 +133,16 @@ class Service:
             return None
 
         players = self.repository.get_players_by_game(game_id)
-        teams = self._organize_players_by_team(players)
         actions = self.repository.get_game_actions(game_id)
+        role_usage_by_player_game = build_role_usage_by_player_game(
+            players=players,
+            actions=actions,
+            duration_seconds=game_info["duration"],
+        )
+        teams = self._organize_players_by_team(
+            players,
+            role_usage_by_player_game=role_usage_by_player_game,
+        )
 
         position_state: dict[str, dict[str, dict[str, Any]]] = {"red": {}, "blue": {}}
         for player in players:
@@ -223,7 +237,17 @@ class Service:
             return None
 
         players = self.repository.get_players_by_game(game_id)
-        teams = self._organize_players_by_team(players, include_action_frequencies=True)
+        actions = self.repository.get_game_actions(game_id)
+        role_usage_by_player_game = build_role_usage_by_player_game(
+            players=players,
+            actions=actions,
+            duration_seconds=game_info["duration"],
+        )
+        teams = self._organize_players_by_team(
+            players,
+            include_action_frequencies=True,
+            role_usage_by_player_game=role_usage_by_player_game,
+        )
         return {
             "game_id": game_info["id"],
             "date": game_info["start_time"],
@@ -388,6 +412,7 @@ class Service:
         self,
         players: list[dict[str, Any]],
         include_action_frequencies: bool = False,
+        role_usage_by_player_game: dict[int, dict[str, float]] | None = None,
     ) -> dict[str, list[dict[str, Any]]]:
         red_team = []
         blue_team = []
@@ -397,8 +422,16 @@ class Service:
                 "player_id": player["player_id"],
                 "username": _display_username(player),
                 "elo_score": player["elo_score"] if player["is_competitive"] else None,
-                "time_in_attack": player["time_in_attack"],
                 "initial_position": player.get("initial_position"),
+                "role_usage": (role_usage_by_player_game or {}).get(
+                    player["player_game_id"],
+                    {
+                        "attack_share": 0.5,
+                        "defense_share": 0.5,
+                        "attack_seconds": 0.0,
+                        "defense_seconds": 0.0,
+                    },
+                ),
             }
 
             if include_action_frequencies:
@@ -415,32 +448,33 @@ class Service:
 
     def _build_position_stats(
         self,
-        in_team_position_time: dict[int, list[str]],
+        *,
+        game_actions: list[dict[str, Any]],
+        player_game_ids: dict[int, int],
+        players_initial_position: list[dict[str, Any]],
+        game_duration: int,
     ) -> list[dict[str, float | int]]:
-        position_stats = []
-
-        for player_game_id, positions in in_team_position_time.items():
-            total_positions = len(positions)
-            if total_positions == 0:
-                position_stats.append(
-                    {
-                        "player_game_id": player_game_id,
-                        "time_in_attack": 0.5,
-                        "time_in_defense": 0.5,
-                    }
-                )
-                continue
-
-            position_counter = Counter(positions)
-            position_stats.append(
-                {
-                    "player_game_id": player_game_id,
-                    "time_in_attack": position_counter.get("attack", 0) / total_positions,
-                    "time_in_defense": position_counter.get("defense", 0) / total_positions,
-                }
-            )
-
-        return position_stats
+        players = [
+            {
+                "player_game_id": player_game_ids[player["id"]],
+                "side": player["side"],
+                "initial_position": player["position"],
+            }
+            for player in players_initial_position
+        ]
+        role_usage_by_player_game = build_role_usage_by_player_game(
+            players=players,
+            actions=game_actions,
+            duration_seconds=game_duration,
+        )
+        return [
+            {
+                "player_game_id": player_game_id,
+                "time_in_attack": usage["attack_share"],
+                "time_in_defense": usage["defense_share"],
+            }
+            for player_game_id, usage in role_usage_by_player_game.items()
+        ]
 
     def _build_action_frequency_map(
         self,
@@ -469,6 +503,11 @@ class Service:
         action_frequency_rows = self.repository.list_action_frequency_rows_by_game_ids(game_ids)
         action_frequencies_by_player_game = self._build_action_frequency_maps_by_player_game(
             action_frequency_rows
+        )
+        swap_action_rows = self.repository.list_swap_action_rows_by_game_ids(game_ids)
+        role_usage_by_player_game = self._build_role_usage_maps_by_player_game(
+            summary_rows=summary_rows,
+            swap_action_rows=swap_action_rows,
         )
 
         summaries_by_game_id: dict[int, dict[str, Any]] = {}
@@ -499,8 +538,16 @@ class Service:
                 "player_id": row["player_id"],
                 "username": _display_username(row),
                 "elo_score": row["elo_score"] if row["is_competitive"] else None,
-                "time_in_attack": row["time_in_attack"],
                 "initial_position": row.get("initial_position"),
+                "role_usage": role_usage_by_player_game.get(
+                    row["player_game_id"],
+                    {
+                        "attack_share": 0.5,
+                        "defense_share": 0.5,
+                        "attack_seconds": 0.0,
+                        "defense_seconds": 0.0,
+                    },
+                ),
                 "action_frequencies": action_frequencies_by_player_game.get(
                     row["player_game_id"],
                     {},
@@ -513,6 +560,36 @@ class Service:
                 summaries_by_game_id[game_id]["blue_team"].append(player_summary)
 
         return summaries_by_game_id
+
+    def _build_role_usage_maps_by_player_game(
+        self,
+        *,
+        summary_rows: list[dict[str, Any]],
+        swap_action_rows: list[dict[str, Any]],
+    ) -> dict[int, dict[str, float]]:
+        players_by_game_id: dict[int, list[dict[str, Any]]] = {}
+        duration_by_game_id: dict[int, int] = {}
+        swaps_by_game_id: dict[int, list[dict[str, Any]]] = {}
+
+        for row in summary_rows:
+            game_id = row["game_id"]
+            players_by_game_id.setdefault(game_id, []).append(row)
+            duration_by_game_id[game_id] = row["duration"]
+
+        for row in swap_action_rows:
+            swaps_by_game_id.setdefault(row["game_id"], []).append(row)
+
+        role_usage_by_player_game: dict[int, dict[str, float]] = {}
+        for game_id, players in players_by_game_id.items():
+            role_usage_by_player_game.update(
+                build_role_usage_by_player_game(
+                    players=players,
+                    actions=swaps_by_game_id.get(game_id, []),
+                    duration_seconds=duration_by_game_id.get(game_id, 0),
+                )
+            )
+
+        return role_usage_by_player_game
 
     def _build_action_frequency_maps_by_player_game(
         self,

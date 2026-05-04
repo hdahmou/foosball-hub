@@ -31,8 +31,8 @@ class GamePlayerResponse(BaseModel):
     player_id: int
     username: str
     elo_score: float | None = None
-    time_in_attack: float
     initial_position: str | None = None
+    role_usage: dict[str, float]
     action_frequencies: dict[str, dict[str, int]] | None = None
 
 

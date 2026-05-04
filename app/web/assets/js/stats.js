@@ -81,6 +81,23 @@ function playerLine(player, secondary = "", avatarClass = "avatar small") {
   return playerProfileButton(player, secondary, avatarClass);
 }
 
+function roleUsageAttackShare(value) {
+  if (value && typeof value === "object") {
+    const attackSeconds = Number(value.attack_seconds);
+    const defenseSeconds = Number(value.defense_seconds);
+    if (!Number.isFinite(attackSeconds) || !Number.isFinite(defenseSeconds) || attackSeconds + defenseSeconds <= 0) return NaN;
+    return Number(value.attack_share);
+  }
+  return Number(value);
+}
+
+function roleUsagePercentages(value) {
+  const attack = roleUsageAttackShare(value);
+  if (!Number.isFinite(attack)) return null;
+  const attackPct = Math.max(0, Math.min(100, Math.round(attack * 100)));
+  return { attackPct, defensePct: 100 - attackPct };
+}
+
 function attackMeter(value) {
   const emptyMeter = `
     <div class="role-meter muted" title="No role data yet">
@@ -89,14 +106,13 @@ function attackMeter(value) {
     </div>
   `;
   if (value === null || value === undefined || value === "") return emptyMeter;
-  const number = Number(value);
-  if (!Number.isFinite(number)) return emptyMeter;
-  const pct = Math.max(0, Math.min(100, Math.round(number * 100)));
-  const defensePct = 100 - pct;
+  const percentages = roleUsagePercentages(value);
+  if (!percentages) return emptyMeter;
+  const { attackPct, defensePct } = percentages;
   return `
-    <div class="role-meter" title="${pct}% attack time, ${defensePct}% defense time">
+    <div class="role-meter" title="${attackPct}% attack time, ${defensePct}% defense time">
       <div class="role-meter-labels"><span>Defense</span><span>Attack</span></div>
-      <div class="attack-meter" aria-hidden="true"><span style="left:calc(${pct}% - 2px)" title="${pct}% attack"></span></div>
+      <div class="attack-meter" aria-hidden="true"><span style="left:calc(${attackPct}% - 2px)" title="${attackPct}% attack time"></span></div>
     </div>
   `;
 }
@@ -139,7 +155,7 @@ function contributionSortValue(row, key) {
   if (key === "player") return playerName(row).toLowerCase();
   if (key === "win_rate") return asNumber(row.win_rate, -1);
   if (key === "point_swing") return asNumber(row.point_swing);
-  if (key === "attack_share") return asNumber(row.attack_share, -1);
+  if (key === "role_usage") return asNumber(roleUsageAttackShare(row.role_usage), -1);
   if (key === "streak") return streakValue(row.current_streak);
   return asNumber(row.games);
 }
@@ -285,7 +301,7 @@ function renderContributionTable(rows) {
       <td data-label="Games">${row.games}</td>
       <td data-label="Win rate">${competitiveContributionCell(row, percentage(row.win_rate))}</td>
       <td data-label="Point swing">${competitiveContributionCell(row, signedNumber(row.point_swing))}</td>
-      <td data-label="Role balance">${attackMeter(row.attack_share)}</td>
+      <td data-label="Role usage">${attackMeter(row.role_usage)}</td>
       <td data-label="Streak">${competitiveContributionCell(row, escapeHtml(row.current_streak || "—"))}</td>
     </tr>
   `).join("") : `<tr><td colspan="6">No player contribution rows yet.</td></tr>`;
@@ -554,13 +570,95 @@ export async function loadProfile(playerIdValue) {
 function relationText(block, key) {
   const relation = block?.[key];
   if (!relation?.player) return "—";
-  return `${playerName(relation.player)} (${relation.match_count} games, ${percentage(relation.win_rate)})`;
+  return `${relation.match_count} games · ${percentage(relation.win_rate)} win rate`;
 }
 
-function bestPositionLabel(metric) {
-  if (!metric?.position) return "—";
-  const label = metric.position === "attack" ? "Attack" : "Defense";
-  return `${label} · ${percentage(metric.win_rate)} over ${metric.games} game${metric.games === 1 ? "" : "s"}`;
+function relationName(block, key) {
+  const relation = block?.[key];
+  if (!relation?.player) return "—";
+  return playerName(relation.player);
+}
+
+function roleLabel(role) {
+  if (role === "attack") return "Attack";
+  if (role === "defense") return "Defense";
+  return "—";
+}
+
+function bestRoleLabel(metric) {
+  if (!metric?.role) return "—";
+  return `${metric.wins}–${metric.losses} · ${percentage(metric.win_rate)} win rate when mostly ${metric.role}`;
+}
+
+function rolePerformanceMarkup(performance, totalGames = 0) {
+  if (!totalGames) {
+    return `
+      <div class="role-panel empty">
+        <span class="role-panel-kicker">Role performance</span>
+        <div class="role-panel-head">
+          <strong>No games yet</strong>
+          <small>Role win rates appear after this player has games</small>
+        </div>
+      </div>
+    `;
+  }
+
+  const rows = performance?.by_role || [];
+  const bestRole = performance?.best_role;
+  return `
+    <div class="role-panel">
+      <span class="role-panel-kicker">Role performance</span>
+      <div class="role-panel-head">
+        <strong>${escapeHtml(roleLabel(bestRole?.role))}</strong>
+        <small>${escapeHtml(bestRoleLabel(bestRole))}</small>
+      </div>
+      <div class="role-performance-list">
+        ${rows.length ? rows.map((row) => `
+          <div class="role-performance-row">
+            <span>${escapeHtml(roleLabel(row.role))}</span>
+            <strong>${escapeHtml(row.games ? `${row.wins}–${row.losses}` : "—")}</strong>
+            <small>${escapeHtml(row.games ? `${percentage(row.win_rate)} wins` : "No games")}</small>
+          </div>
+        `).join("") : `<div class="role-performance-row empty"><span>No role games yet</span></div>`}
+      </div>
+    </div>
+  `;
+}
+
+function roleUsageMarkup(roleUsage, totalGames = 0) {
+  if (!totalGames) {
+    return `
+      <div class="role-panel empty">
+        <span class="role-panel-kicker">Role usage</span>
+        <div class="role-panel-head">
+          <strong>No games yet</strong>
+          <small>Role usage appears after this player has games</small>
+        </div>
+      </div>
+    `;
+  }
+
+  const percentages = roleUsagePercentages(roleUsage);
+  const attackText = percentages ? `${percentages.attackPct}%` : "—";
+  const defenseText = percentages ? `${percentages.defensePct}%` : "—";
+  const headline = percentages ? `${attackText} attack` : "No role data";
+  const helpText = percentages
+    ? "Share of elapsed game time spent in each role"
+    : "Role usage appears after this player has games";
+  return `
+    <div class="role-panel">
+      <span class="role-panel-kicker">Role usage</span>
+      <div class="role-panel-head">
+        <strong>${escapeHtml(headline)}</strong>
+        <small>${escapeHtml(helpText)}</small>
+      </div>
+      <div class="role-usage-split">
+        <span><strong>${escapeHtml(defenseText)}</strong><small>Defense</small></span>
+        <span><strong>${escapeHtml(attackText)}</strong><small>Attack</small></span>
+      </div>
+      ${attackMeter(roleUsage)}
+    </div>
+  `;
 }
 
 function playerGameResultClass(game) {
@@ -625,12 +723,11 @@ function renderProfile(profile) {
   const wins = asNumber(profile.record?.wins);
   const losses = asNumber(profile.record?.losses);
   const total = wins + losses;
-  const rawAttackShare = profile.metrics?.mean_slider;
-  const attackShare = rawAttackShare === null || rawAttackShare === undefined || rawAttackShare === "" ? null : Number(rawAttackShare);
+  const roleUsage = profile.metrics?.role_usage || null;
   const history = profile.ranking?.elo_history || [];
   const showElo = Boolean(player.is_competitive);
   const currentElo = showElo ? (profile.ranking?.elo ?? profile.metrics?.current_elo ?? history[history.length - 1]) : null;
-  const bestPosition = profile.metrics?.best_position;
+  const rolePerformance = profile.metrics?.role_performance || {};
   const longestStreak = profile.metrics?.longest_win_streak;
   const rankText = profile.ranking?.rank ? `Rank #${profile.ranking.rank}` : showElo ? "Competitive · unranked" : "Casual profile";
   const winRateText = total ? percentage(wins / total) : "—";
@@ -650,17 +747,16 @@ function renderProfile(profile) {
       </div>
       <div class="profile-metric-grid">
         <article><span>Record</span><strong>${wins}–${losses}</strong><small>${escapeHtml(winRateText)} win rate</small></article>
-        <article><span>Best position</span><strong>${escapeHtml(bestPosition?.position ? bestPosition.position[0].toUpperCase() + bestPosition.position.slice(1) : "—")}</strong><small>${escapeHtml(bestPositionLabel(bestPosition))}</small></article>
-        <article><span>Best streak</span><strong>${longestStreak ? `${longestStreak}W` : "—"}</strong><small>Longest winning run</small></article>
-        <article><span>Best partner</span><strong>${escapeHtml(relationText(profile.partners, "best").split(" (")[0])}</strong><small>${escapeHtml(relationText(profile.partners, "best"))}</small></article>
+        <article><span>Best streak</span><strong>${longestStreak ? `${longestStreak}W` : "—"}</strong><small>Longest consecutive wins</small></article>
       </div>
       <div class="profile-role-card">
-        <div><strong>Role balance</strong><span>Defense to attack tendency across this season</span></div>
-        ${attackMeter(attackShare)}
+        ${roleUsageMarkup(roleUsage, total)}
+        ${rolePerformanceMarkup(rolePerformance, total)}
       </div>
       <div class="profile-insight-grid">
-        <article><span>Most played partner</span><strong>${escapeHtml(relationText(profile.partners, "most_played"))}</strong></article>
-        <article><span>Toughest opponent</span><strong>${escapeHtml(relationText(profile.opponents, "worst"))}</strong></article>
+        <article><span>Best partner</span><strong>${escapeHtml(relationName(profile.partners, "best"))}</strong><small>${escapeHtml(relationText(profile.partners, "best"))}</small></article>
+        <article><span>Most played partner</span><strong>${escapeHtml(relationName(profile.partners, "most_played"))}</strong><small>${escapeHtml(relationText(profile.partners, "most_played"))}</small></article>
+        <article><span>Toughest opponent</span><strong>${escapeHtml(relationName(profile.opponents, "worst"))}</strong><small>${escapeHtml(relationText(profile.opponents, "worst"))}</small></article>
       </div>
     `;
   }
@@ -747,7 +843,7 @@ function actionIcon(actionType) {
   if (actionType === "swap_players") return "↔";
   if (actionType?.includes("gamelle")) return "🔥";
   if (actionType?.includes("lob")) return "↟";
-  if (actionType === "suicide_goal") return "💀";
+  if (actionType === "suicide_goal") return "🤡";
   return "⚽";
 }
 

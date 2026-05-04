@@ -110,6 +110,9 @@ class _SummaryRepository:
     def list_action_frequency_rows_by_game_ids(self, game_ids):
         return []
 
+    def list_swap_action_rows_by_game_ids(self, game_ids):
+        return []
+
 
 class _TimelineRepository:
     def get_game_basic_info(self, game_id):

@@ -20,6 +20,7 @@ from app.modules.players.errors import (
     ValidationError,
 )
 from app.modules.players.repository import Repository
+from app.modules.games.role_metrics import build_single_player_role_usage, combine_role_usages
 from app.modules.seasons.repository import get_selected_season
 
 
@@ -62,10 +63,12 @@ class Service:
             rank_row = self.repository.get_competitive_rank_row(player_id, resolved_season_id)
 
         profile_rows = self.repository.list_player_profile_rows(player_id, resolved_season_id)
+        swap_rows = self.repository.list_player_profile_swap_rows(player_id, resolved_season_id)
         return self._build_player_profile(
             player_meta=player_meta,
             rank_row=rank_row,
             profile_rows=profile_rows,
+            swap_rows=swap_rows,
         )
 
     def register_player(
@@ -230,19 +233,29 @@ class Service:
         player_meta: dict[str, Any],
         rank_row: dict[str, Any] | None,
         profile_rows: list[dict[str, Any]],
+        swap_rows: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         games_by_id: dict[int, dict[str, Any]] = {}
+        swap_rows_by_game_id: dict[int, list[dict[str, Any]]] = {}
+
+        for row in swap_rows or []:
+            swap_rows_by_game_id.setdefault(row["game_id"], []).append(row)
 
         for row in profile_rows:
             game_id = row["game_id"]
             if game_id not in games_by_id:
-                time_in_attack = float(row.get("time_in_attack") or 0.0)
                 initial_position = row.get("initial_position") or "attack"
-                dominant_position = (
+                role_usage = build_single_player_role_usage(
+                    side=row.get("side"),
+                    initial_position=initial_position,
+                    swap_actions=swap_rows_by_game_id.get(game_id, []),
+                    duration_seconds=row.get("duration_seconds"),
+                )
+                dominant_role = (
                     "attack"
-                    if time_in_attack > 0.5
+                    if role_usage["attack_share"] > 0.5
                     else "defense"
-                    if time_in_attack < 0.5
+                    if role_usage["attack_share"] < 0.5
                     else initial_position
                 )
                 games_by_id[game_id] = {
@@ -252,9 +265,9 @@ class Service:
                     "duration_seconds": row.get("duration_seconds"),
                     "side": row.get("side"),
                     "initial_position": initial_position,
-                    "dominant_position": dominant_position,
+                    "dominant_role": dominant_role,
                     "elo_score": float(row.get("elo_score") or 1000.0),
-                    "time_in_attack": time_in_attack,
+                    "role_usage": role_usage,
                     "player_score": row["player_score"],
                     "opponent_score": row["opponent_score"],
                     "teammate": {
@@ -272,12 +285,12 @@ class Service:
         elo_history = [1000.0]
         wins = 0
         losses = 0
-        slider_values: list[float] = []
+        role_usage_values: list[dict[str, Any]] = []
         partner_stats: dict[int, dict[str, Any]] = {}
         opponent_stats: dict[int, dict[str, Any]] = {}
-        position_stats = {
-            "attack": {"games": 0, "wins": 0},
-            "defense": {"games": 0, "wins": 0},
+        role_stats = {
+            "attack": {"games": 0, "wins": 0, "losses": 0},
+            "defense": {"games": 0, "wins": 0, "losses": 0},
         }
         serialized_games: list[dict[str, Any]] = []
         current_win_streak = 0
@@ -285,7 +298,7 @@ class Service:
 
         for game in games_by_id.values():
             elo_history.append(game["elo_score"])
-            slider_values.append(game["time_in_attack"])
+            role_usage_values.append(game["role_usage"])
 
             is_win = game["player_score"] > game["opponent_score"]
             wins += int(is_win)
@@ -293,10 +306,11 @@ class Service:
             current_win_streak = current_win_streak + 1 if is_win else 0
             longest_win_streak = max(longest_win_streak, current_win_streak)
 
-            dominant_position = game["dominant_position"]
-            if dominant_position in position_stats:
-                position_stats[dominant_position]["games"] += 1
-                position_stats[dominant_position]["wins"] += int(is_win)
+            dominant_role = game["dominant_role"]
+            if dominant_role in role_stats:
+                role_stats[dominant_role]["games"] += 1
+                role_stats[dominant_role]["wins"] += int(is_win)
+                role_stats[dominant_role]["losses"] += int(not is_win)
 
             cls._update_relation_stats(partner_stats, game["teammate"], is_win)
             for opponent in game["opponents"].values():
@@ -310,8 +324,8 @@ class Service:
                     "duration_seconds": game["duration_seconds"],
                     "side": game["side"],
                     "initial_position": game["initial_position"],
-                    "dominant_position": dominant_position,
-                    "time_in_attack": game["time_in_attack"],
+                    "dominant_role": dominant_role,
+                    "role_usage": game["role_usage"],
                     "player_score": game["player_score"],
                     "opponent_score": game["opponent_score"],
                     "result": "win" if is_win else "loss",
@@ -337,29 +351,28 @@ class Service:
                 "elo_history": [],
             }
 
-        mean_slider = None
-        if slider_values:
-            mean_slider = sum(slider_values) / len(slider_values)
+        role_usage = combine_role_usages(role_usage_values)
 
-        def serialize_position_stat(position: str) -> dict[str, Any]:
-            row = position_stats[position]
+        def serialize_role_stat(role: str) -> dict[str, Any]:
+            row = role_stats[role]
             return {
-                "position": position,
+                "role": role,
                 "games": row["games"],
                 "wins": row["wins"],
+                "losses": row["losses"],
                 "win_rate": row["wins"] / row["games"] if row["games"] else None,
             }
 
-        position_summary = [serialize_position_stat("attack"), serialize_position_stat("defense")]
-        best_position = max(
-            position_summary,
+        role_summary = [serialize_role_stat("attack"), serialize_role_stat("defense")]
+        best_role = max(
+            role_summary,
             key=lambda item: (
                 item["win_rate"] if item["win_rate"] is not None else -1,
                 item["games"],
             ),
         )
-        if best_position["games"] == 0:
-            best_position = {"position": None, "games": 0, "wins": 0, "win_rate": None}
+        if best_role["games"] == 0:
+            best_role = {"role": None, "games": 0, "wins": 0, "losses": 0, "win_rate": None}
 
         serialized_games.sort(key=lambda game: (game["date"], game["game_id"]), reverse=True)
 
@@ -378,10 +391,12 @@ class Service:
             "partners": cls._build_relation_block(partner_stats),
             "opponents": cls._build_relation_block(opponent_stats),
             "metrics": {
-                "mean_slider": mean_slider,
+                "role_usage": role_usage,
                 "current_elo": ranking["elo"],
-                "best_position": best_position,
-                "position_summary": position_summary,
+                "role_performance": {
+                    "by_role": role_summary,
+                    "best_role": best_role,
+                },
                 "longest_win_streak": longest_win_streak,
             },
             "games": serialized_games,

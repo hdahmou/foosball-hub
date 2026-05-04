@@ -16,6 +16,7 @@ from app.core.config import Settings
 from app.core.exceptions import handle_db_error
 from app.modules.games.encoder import STRICT_GAME_TYPE_ID, encode_game_message
 from app.modules.games.errors import InvalidMessageError
+from app.modules.games.role_metrics import combine_role_usages
 from app.modules.games.service import Service as GameService
 from app.modules.logs.schemas import TelemetryBatchRequest, TelemetryEventRequest
 from app.modules.logs.service import Service as LogService
@@ -459,15 +460,15 @@ def _build_player_contributions(games: list[dict[str, Any]]) -> list[dict[str, A
                         "games": 0,
                         "wins": 0,
                         "point_swing": 0,
-                        "attack_values": [],
+                        "role_usages": [],
                         "recent_results": [],
                     }
                     recent_order.append(pid)
                 stats[pid]["games"] += 1
                 stats[pid]["wins"] += int(winner == side)
                 stats[pid]["point_swing"] += own_score - opp_score
-                if player.get("time_in_attack") is not None:
-                    stats[pid]["attack_values"].append(_as_float(player.get("time_in_attack")))
+                if player.get("role_usage") is not None:
+                    stats[pid]["role_usages"].append(player.get("role_usage"))
                 stats[pid]["recent_results"].append("W" if winner == side else "L")
 
     result = []
@@ -487,7 +488,7 @@ def _build_player_contributions(games: list[dict[str, Any]]) -> list[dict[str, A
                 "wins": item["wins"],
                 "win_rate": item["wins"] / item["games"] if item["games"] else None,
                 "point_swing": item["point_swing"],
-                "attack_share": sum(item["attack_values"]) / len(item["attack_values"]) if item["attack_values"] else None,
+                "role_usage": combine_role_usages(item["role_usages"]),
                 "current_streak": f"{current}{streak}" if current else "—",
             }
         )

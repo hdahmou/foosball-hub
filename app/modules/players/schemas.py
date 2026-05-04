@@ -118,7 +118,22 @@ class PlayerProfileResponse(BaseModel):
                     },
                 },
                 "metrics": {
-                    "mean_slider": 0.61,
+                    "role_usage": {
+                        "attack_share": 0.61,
+                        "defense_share": 0.39,
+                        "attack_seconds": 1820,
+                        "defense_seconds": 1160,
+                    },
+                    "role_performance": {
+                        "best_role": {
+                            "role": "attack",
+                            "games": 4,
+                            "wins": 4,
+                            "losses": 0,
+                            "win_rate": 1.0,
+                        },
+                        "by_role": [],
+                    },
                 },
             }
         }
@@ -153,8 +168,8 @@ class PlayerProfileResponse(BaseModel):
     metrics: dict[str, Any] = Field(
         ...,
         description=(
-            "Additional metrics. Expected keys include mean_slider, current_elo, "
-            "best_position, position_summary, and longest_win_streak."
+            "Additional metrics. Expected keys include role_usage, current_elo, "
+            "role_performance, and longest_win_streak."
         ),
     )
     games: list[dict[str, Any]] = Field(

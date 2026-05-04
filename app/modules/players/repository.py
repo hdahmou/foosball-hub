@@ -160,7 +160,6 @@ class Repository(SeasonRepositoryMixin):
                         ELSE g.red_final_score
                     END AS opponent_score,
                     pg_target.elo_score,
-                    pg_target.time_in_attack,
                     teammate.id AS teammate_id,
                     teammate.username AS teammate_username,
                     teammate.is_active AS teammate_is_active,
@@ -182,6 +181,33 @@ class Repository(SeasonRepositoryMixin):
                 WHERE pg_target.fk_player = %s
                 AND g.fk_season = %s
                 ORDER BY g.start_time ASC, g.id ASC, opponent.username ASC, opponent.id ASC
+                """,
+                (player_id, season_id),
+            )
+            return cursor.fetchall()
+        finally:
+            cursor.close()
+
+    def list_player_profile_swap_rows(self, player_id: int, season_id: int) -> list[dict[str, Any]]:
+        cursor = self.dict_cursor()
+        try:
+            cursor.execute(
+                """
+                SELECT
+                    g.id AS game_id,
+                    a.id AS action_id,
+                    a.offset_time,
+                    at.name AS action_type,
+                    pg_actor.side
+                FROM player_game pg_target
+                JOIN game g ON pg_target.fk_game = g.id
+                JOIN player_game pg_actor ON pg_actor.fk_game = g.id
+                JOIN action a ON a.fk_player_game = pg_actor.id
+                JOIN action_type at ON a.fk_action_type = at.id
+                WHERE pg_target.fk_player = %s
+                AND g.fk_season = %s
+                AND at.name = 'swap_players'
+                ORDER BY g.start_time ASC, g.id ASC, a.offset_time ASC, a.id ASC
                 """,
                 (player_id, season_id),
             )

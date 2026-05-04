@@ -252,7 +252,6 @@ class Repository(SeasonalEloRepositoryMixin):
                     pg.id AS player_game_id,
                     pg.elo_score,
                     pg.side,
-                    pg.time_in_attack,
                     pg.initial_position
                 FROM player_game pg
                 JOIN player p ON pg.fk_player = p.id
@@ -291,7 +290,6 @@ class Repository(SeasonalEloRepositoryMixin):
                     pg.id AS player_game_id,
                     pg.elo_score,
                     pg.side,
-                    pg.time_in_attack,
                     pg.initial_position
                 FROM game g
                 JOIN game_type gt ON g.fk_game_type = gt.id
@@ -358,6 +356,36 @@ class Repository(SeasonalEloRepositoryMixin):
                 AND at.name != 'swap_players'
                 GROUP BY pg.fk_game, a.fk_player_game, at.name, a.position
                 ORDER BY pg.fk_game DESC, a.fk_player_game, at.name, a.position
+                """,
+                (game_ids,),
+            )
+            return cursor.fetchall()
+        finally:
+            cursor.close()
+
+    def list_swap_action_rows_by_game_ids(
+        self,
+        game_ids: list[int],
+    ) -> list[dict[str, Any]]:
+        if not game_ids:
+            return []
+
+        cursor = self.dict_cursor()
+        try:
+            cursor.execute(
+                """
+                SELECT
+                    pg.fk_game AS game_id,
+                    a.id AS action_id,
+                    a.offset_time,
+                    at.name AS action_type,
+                    pg.side
+                FROM action a
+                JOIN player_game pg ON a.fk_player_game = pg.id
+                JOIN action_type at ON a.fk_action_type = at.id
+                WHERE pg.fk_game = ANY(%s)
+                AND at.name = 'swap_players'
+                ORDER BY pg.fk_game DESC, a.offset_time ASC, a.id ASC
                 """,
                 (game_ids,),
             )
