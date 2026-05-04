@@ -99,5 +99,6 @@ def redoc_ui(_: None = Depends(docs_admin_required)):
 @app.get("/settings", include_in_schema=False)
 @app.get("/admin", include_in_schema=False)
 @app.get("/terms", include_in_schema=False)
+@app.get("/elo", include_in_schema=False)
 def web_app():
     return FileResponse(WEB_DIR / "index.html")

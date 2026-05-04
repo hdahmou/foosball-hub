@@ -5,6 +5,7 @@ import { renderHourlyDistributionChart, renderWinnerChart } from "./charts.js?v=
 
 import { request } from "./api.js";
 import { state } from "./state.js";
+import { bindSpecialNumberTooltips, refreshSpecialNumberTooltips, specialNumberMarkup } from "./special-numbers.js";
 import { toast } from "./ui.js";
 import { track } from "./telemetry.js";
 
@@ -19,7 +20,7 @@ function stopFactsAutoScroll() {
 }
 
 function metricCard(label, value, detail = "") {
-  return `<div class="metric-card"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong><small>${escapeHtml(detail)}</small></div>`;
+  return `<div class="metric-card"><span>${escapeHtml(label)}</span><strong>${specialNumberMarkup(value)}</strong><small>${escapeHtml(detail)}</small></div>`;
 }
 
 function skeletonMetricCards() {
@@ -112,6 +113,7 @@ export function renderHomeStats(publicStats = {}) {
 
   const metricGrid = $("#homeMetricGrid");
   if (metricGrid) {
+    bindSpecialNumberTooltips();
     metricGrid.innerHTML = [
       metricCard("Games", games, "Saved in the current season"),
       metricCard("Goals", totalPoints, "All recorded scoring events"),
@@ -119,6 +121,7 @@ export function renderHomeStats(publicStats = {}) {
       metricCard("Average time", avgDuration ? formatDuration(avgDuration) : "—", "Typical match length"),
       metricCard("Strict games", percentage(metrics.strict_share), "Recorded as strict games"),
     ].join("");
+    refreshSpecialNumberTooltips(metricGrid);
   }
 
   renderFacts("#publicFacts", publicStats.facts || []);

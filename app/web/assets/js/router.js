@@ -53,6 +53,12 @@ function finalizeRoute(title) {
   }, 2);
 }
 
+function typesetMath(root) {
+  const mathJax = window.MathJax;
+  if (!mathJax?.typesetPromise) return;
+  mathJax.typesetPromise(root ? [root] : undefined).catch(() => {});
+}
+
 export async function renderRoute(route = routeFromLocation(), { force = false } = {}) {
   if (route === "/stats") route = "/stats/global";
   const requestedPlayer = new URLSearchParams(window.location.search).get("player");
@@ -117,6 +123,15 @@ export async function renderRoute(route = routeFromLocation(), { force = false }
     $("#termsPage")?.classList.remove("hidden");
     await loadHomeBootstrap({ force: false, silent: true });
     finalizeRoute("Terms of Use");
+    return;
+  }
+
+  if (route === "/elo") {
+    const page = $("#eloPage");
+    page?.classList.remove("hidden");
+    await loadHomeBootstrap({ force: false, silent: true });
+    typesetMath(page);
+    finalizeRoute("How ELO works");
     return;
   }
 

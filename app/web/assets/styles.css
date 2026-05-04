@@ -402,6 +402,51 @@ select option { color: oklch(18% 0.04 252); background: oklch(96% 0.018 252); }
 .metric-card span { display: block; color: var(--ink-muted); font-size: 0.88rem; font-weight: 800; }
 .metric-card strong { display: block; font-family: var(--font-display); font-size: clamp(2rem, 12vw, 3.2rem); line-height: 0.9; letter-spacing: -0.075em; }
 .metric-card small { color: var(--ink-faint); line-height: 1.35; }
+.metric-card strong .special-number {
+  display: inline-block;
+  color: inherit;
+  font: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  cursor: help;
+  border-radius: 8px;
+  outline-offset: 5px;
+  text-decoration: underline;
+  text-decoration-thickness: 0.06em;
+  text-decoration-color: oklch(82% 0.15 82 / 0.62);
+  text-underline-offset: 0.09em;
+}
+.metric-card strong .special-number:hover,
+.metric-card strong .special-number:focus-visible {
+  color: var(--amber);
+  outline: none;
+}
+.metric-card strong .special-number:focus-visible {
+  box-shadow: 0 0 0 4px oklch(82% 0.15 82 / 0.16);
+}
+.special-number-tooltip {
+  position: fixed;
+  z-index: var(--z-popover);
+  max-width: min(300px, calc(100vw - 24px));
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: oklch(10% 0.035 252 / 0.96);
+  color: var(--ink-soft);
+  box-shadow: var(--shadow-sm);
+  font-size: 0.84rem;
+  font-weight: 850;
+  line-height: 1.35;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(3px);
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+.special-number-tooltip.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
 .home-stats-row { display: grid; gap: var(--space-4); align-items: stretch; }
 .chart-box { width: 100%; min-height: 280px; }
 .compact-chart { min-height: 230px; }
@@ -479,6 +524,15 @@ select option { color: oklch(18% 0.04 252); background: oklch(96% 0.018 252); }
   font-weight: 800;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+.math-display {
+  overflow-x: auto;
+  margin: var(--space-3) 0;
+  color: var(--ink);
+}
+.math-display mjx-container {
+  min-width: max-content;
+  margin: var(--space-2) 0 !important;
 }
 
 .record-header, .stats-header {

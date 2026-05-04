@@ -38,7 +38,7 @@ import {
   swapSetupRoles,
   switchSetupTeams,
 } from "./record.js?v=root-routes-20260504";
-import { navigate, refreshCurrentPage, renderRoute, routeFromLocation } from "./router.js?v=root-routes-20260504";
+import { navigate, refreshCurrentPage, renderRoute, routeFromLocation } from "./router.js?v=elo-math-20260505";
 import {
   changeGlobalGamePage,
   changeProfileGamePage,

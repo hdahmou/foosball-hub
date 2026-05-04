@@ -10,9 +10,16 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700;900&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/assets/styles.css?v=footer-legal-20260504" />
+    <script>
+      window.MathJax = {
+        tex: { inlineMath: [["\\(", "\\)"]], displayMath: [["\\[", "\\]"]] },
+        options: { skipHtmlTags: ["script", "noscript", "style", "textarea", "pre", "code"] }
+      };
+    </script>
     <script src="https://cdn.jsdelivr.net/npm/jdenticon@3.3.0/dist/jdenticon.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js" defer></script>
-    <script src="/assets/app.js?v=root-routes-20260504" type="module"></script>
+    <script id="MathJax-script" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js" defer></script>
+    <script src="/assets/app.js?v=elo-math-20260505" type="module"></script>
   </head>
   <body>
     <a class="skip-link" href="#mainContent">Skip to content</a>
@@ -647,12 +654,62 @@
             </section>
           </article>
         </section>
+
+        <section id="eloPage" class="page-view hidden">
+          <section class="stats-header terms-header">
+            <div>
+              <p class="eyebrow">Ranking</p>
+              <h1>How ELO works</h1>
+              <p>Short version: beat tough teams, climb faster.</p>
+            </div>
+            <a class="ghost-button" href="/" data-route="/">Back home</a>
+          </section>
+
+          <article class="card terms-card">
+            <section class="terms-section">
+              <h2>ELI5</h2>
+              <p>
+                Competitive players start around <code>1000</code>. The app compares both teams' average ELO. Beating
+                a stronger team gives more points; losing to a weaker team costs more.
+              </p>
+              <p>
+                Bigger wins count more than close wins, but the score gap is capped at <code>13</code>. Lower-rated
+                players get a small climbing bonus, and players below <code>1050</code> cannot lose ELO if that bonus
+                would not cover the drop.
+              </p>
+            </section>
+
+            <section class="terms-section">
+              <h2>Formula</h2>
+              <div class="math-display">
+                \[
+                  P(\text{win}) = \frac{1}{1 + 10^{-\Delta / 400}}
+                \]
+              </div>
+              <div class="math-display">
+                \[
+                  \text{change} = 20 \times (\text{result} - P(\text{win})) \times \text{margin multiplier} + \text{beginner bonus}
+                \]
+              </div>
+              <p>
+                \(\Delta\) is your team's average ELO minus the opponent team's average ELO. Result is
+                <code>1</code> for a win and <code>0</code> for a loss. Beginner bonus: <code>+10</code> up to
+                <code>1050</code>, <code>+5</code> above <code>1050</code>, <code>+3</code> above
+                <code>1100</code>, and <code>+0</code> above <code>1200</code>.
+              </p>
+              <p>
+                Corrections and deletes recalculate rankings in chronological order.
+              </p>
+            </section>
+          </article>
+        </section>
       </main>
 
       <footer class="site-footer">
         <span>Foosball Hub</span>
         <nav aria-label="Footer navigation">
           <a href="/terms" data-route="/terms">Terms of use</a>
+          <a href="/elo" data-route="/elo">How ELO works</a>
           <button type="button" data-site-map-trigger>Site map</button>
         </nav>
       </footer>
