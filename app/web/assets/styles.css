@@ -2509,6 +2509,36 @@ tr:last-child td { border-bottom: 0; }
   .network-chart { min-height: 430px; height: 58svh; }
 }
 
+/* Recorder side cards */
+.table-player.blue {
+  border-color: oklch(72% 0.16 238 / 0.62);
+  background:
+    linear-gradient(145deg, oklch(25% 0.095 238 / 0.96), oklch(14% 0.052 252 / 0.96));
+  box-shadow: 0 16px 34px oklch(8% 0.03 252 / 0.34), 0 0 0 1px oklch(72% 0.16 238 / 0.16) inset;
+}
+.table-player.red {
+  border-color: oklch(67% 0.21 22 / 0.62);
+  background:
+    linear-gradient(145deg, oklch(25% 0.105 22 / 0.96), oklch(14% 0.052 252 / 0.96));
+  box-shadow: 0 16px 34px oklch(8% 0.03 252 / 0.34), 0 0 0 1px oklch(67% 0.21 22 / 0.16) inset;
+}
+.table-player.blue.selected {
+  background:
+    linear-gradient(145deg, oklch(31% 0.12 238 / 0.98), oklch(17% 0.06 252 / 0.98));
+}
+.table-player.red.selected {
+  background:
+    linear-gradient(145deg, oklch(31% 0.13 22 / 0.98), oklch(17% 0.06 252 / 0.98));
+}
+.setup-assignment.blue {
+  background:
+    linear-gradient(145deg, oklch(21% 0.078 238 / 0.92), oklch(13% 0.046 252 / 0.92));
+}
+.setup-assignment.red {
+  background:
+    linear-gradient(145deg, oklch(21% 0.088 22 / 0.92), oklch(13% 0.046 252 / 0.92));
+}
+
 /* Admin page */
 .admin-dashboard {
   display: grid;
