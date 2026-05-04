@@ -119,6 +119,12 @@ export function chart(selector, optionOrFactory, handlers = {}) {
 
 export function renderWinnerChart(charts, selector = "#winnerChart") {
   const winnerSplit = charts?.winner_split || {};
+  const winnerColors = {
+    "Red side": "#ff4b5d",
+    "Blue side": "#12aeea",
+    "Draw": "#f4c95d",
+    "No games": "#9aa6bd",
+  };
   const winnerData = [
     { name: "Red side", value: asNumber(winnerSplit.red) },
     { name: "Blue side", value: asNumber(winnerSplit.blue) },
@@ -128,7 +134,7 @@ export function renderWinnerChart(charts, selector = "#winnerChart") {
   chart(selector, (colors) => ({
     tooltip: { trigger: "item" },
     legend: { bottom: 0, textStyle: { color: colors.muted } },
-    color: [colors.red, colors.blue, colors.amber],
+    color: ["#ff4b5d", "#12aeea", "#f4c95d"],
     series: [{
       name: "Wins",
       type: "pie",
@@ -137,7 +143,21 @@ export function renderWinnerChart(charts, selector = "#winnerChart") {
       avoidLabelOverlap: true,
       label: { color: colors.text, formatter: "{b}" },
       labelLine: { lineStyle: { color: colors.line } },
-      data: winnerData.length ? winnerData : [{ name: "No games", value: 1 }],
+      emphasis: {
+        disabled: true,
+        scale: false,
+      },
+      blur: {
+        itemStyle: { opacity: 1 },
+      },
+      data: (winnerData.length ? winnerData : [{ name: "No games", value: 1 }]).map((item) => {
+        const color = winnerColors[item.name] || winnerColors["No games"];
+        return {
+          ...item,
+          itemStyle: { color },
+          emphasis: { itemStyle: { color, opacity: 1, shadowBlur: 0 } },
+        };
+      }),
     }],
   }));
 }
@@ -156,6 +176,7 @@ export function renderHourlyDistributionChart(charts, selector = "#homeChart") {
   const firstSlot = recordedSlots.length ? Math.min(...recordedSlots) : 0;
   const lastSlot = recordedSlots.length ? Math.max(...recordedSlots) : 47;
   const points = allPoints.filter((point) => point.slot >= firstSlot && point.slot <= lastSlot);
+  const barColor = "#f4c95d";
 
   chart(selector, (colors) => ({
     tooltip: {
@@ -192,8 +213,18 @@ export function renderHourlyDistributionChart(charts, selector = "#homeChart") {
       data: points.map((point) => point.games),
       barMaxWidth: 18,
       itemStyle: {
-        color: colors.amber,
+        color: barColor,
         borderRadius: [6, 6, 0, 0],
+      },
+      emphasis: {
+        itemStyle: {
+          color: barColor,
+          opacity: 1,
+          shadowBlur: 0,
+        },
+      },
+      blur: {
+        itemStyle: { opacity: 1 },
       },
     }],
   }));
