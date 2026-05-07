@@ -3,7 +3,7 @@ import { replayCharts } from "./charts.js?v=root-routes-20260504";
 import { refreshAvatars } from "./avatars.js";
 import { loadAdminDashboard } from "./admin.js?v=root-routes-20260504";
 import { loadHomeBootstrap } from "./home.js?v=root-routes-20260504";
-import { loadRecordBootstrap, renderRecordPreview } from "./record.js?v=swap-prompt-icons-20260507";
+import { loadRecordBootstrap, renderRecordPreview } from "./record.js?v=record-choice-close-20260507";
 import { loadPrivateDashboard, populateStatsSeasonSelect, renderPrivateLocked, setStatsPanel } from "./stats.js?v=game-detail-swap-card-20260507";
 import { loadAccountSettings, openLogin } from "./session.js?v=root-routes-20260504";
 import { state } from "./state.js";

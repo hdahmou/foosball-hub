@@ -663,6 +663,7 @@ function renderActionList(game) {
 export function openSpecialActions(actorKey) {
   const game = state.currentGame;
   if (!game || game.locked || !actorKey) return;
+  if (game.selectedActor || game.pendingSwapPrompt) return;
   const [side, position] = actorKey.split(":");
   const player = game.players[side]?.[position];
   if (!player) return;
@@ -696,6 +697,8 @@ export function addScoringAction(actionName) {
 }
 
 export function scoreDefaultGoal(actorKey) {
+  const game = state.currentGame;
+  if (!game || game.selectedActor || game.pendingSwapPrompt) return;
   addScoringActionForActor(actorKey, DEFAULT_SCORING_ACTION, "quick");
 }
 
@@ -766,6 +769,7 @@ function appendSwapAction(game, side, offset, source = "manual") {
 export function addSwapAction(side) {
   const game = state.currentGame;
   if (!game || game.locked || game.paused) return;
+  if (game.selectedActor || game.pendingSwapPrompt) return;
   appendSwapAction(game, side, Math.floor(currentElapsed()));
   renderLiveGame();
 }

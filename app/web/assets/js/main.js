@@ -39,8 +39,8 @@ import {
   swapSetupAcrossSides,
   swapSetupRoles,
   switchSetupTeams,
-} from "./record.js?v=swap-prompt-icons-20260507";
-import { navigate, refreshCurrentPage, renderRoute, routeFromLocation } from "./router.js?v=game-detail-swap-card-20260507";
+} from "./record.js?v=record-choice-close-20260507";
+import { navigate, refreshCurrentPage, renderRoute, routeFromLocation } from "./router.js?v=record-choice-close-20260507";
 import {
   changeGlobalGamePage,
   changeProfileGamePage,
@@ -115,10 +115,20 @@ function consumeSuppressedSwapClick(side) {
   return true;
 }
 
+function recordChoiceIsOpen() {
+  const game = state.currentGame;
+  return Boolean(game && !game.locked && !game.paused && (game.selectedActor || game.pendingSwapPrompt));
+}
+
+function clickIsInsideRecordChoice(event) {
+  return Boolean(event.target.closest("#tableActionPopover:not(.hidden), #playerActionSheet:not(.hidden)"));
+}
+
 function bindActorLongPress() {
   document.addEventListener("pointerdown", (event) => {
     const actorButton = event.target.closest("[data-actor]");
     if (!actorButton || !state.currentGame || actorButton.disabled) return;
+    if (recordChoiceIsOpen()) return;
     if (typeof event.button === "number" && event.button !== 0) return;
     clearActorLongPress();
     const actor = actorButton.dataset.actor;
@@ -157,6 +167,7 @@ function bindEvents() {
   document.addEventListener("pointerup", (event) => {
     const swapButton = event.target.closest("[data-table-swap]");
     if (!swapButton || swapButton.disabled) return;
+    if (recordChoiceIsOpen()) return;
     const side = swapButton.dataset.tableSwap;
     if (side !== "red" && side !== "blue") return;
     event.preventDefault();
@@ -188,6 +199,12 @@ function bindEvents() {
     const homeChartButton = event.target.closest("[data-home-chart]");
     if (homeChartButton) {
       changeHomeChart(homeChartButton.dataset.homeChart);
+      return;
+    }
+
+    if (recordChoiceIsOpen() && !clickIsInsideRecordChoice(event)) {
+      event.preventDefault();
+      clearSelectedActor();
       return;
     }
 
