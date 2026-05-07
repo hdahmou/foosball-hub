@@ -610,8 +610,36 @@ select option { color: oklch(18% 0.04 252); background: oklch(96% 0.018 252); }
 }
 .score-chip span, .score-chip small { color: var(--ink-muted); font-weight: 900; text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.72rem; }
 .score-chip strong { font-family: var(--font-display); font-size: clamp(3rem, 16vw, 6.4rem); line-height: 0.84; letter-spacing: -0.09em; }
-.timer-chip { flex: 0.62; }
+.timer-chip {
+  position: relative;
+  flex: 0.62;
+  padding-inline: 52px;
+}
 .timer-chip strong { font-size: clamp(1.35rem, 7vw, 3.2rem); letter-spacing: -0.05em; }
+.timer-pause-button {
+  position: absolute;
+  right: var(--space-3);
+  bottom: var(--space-3);
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--ink);
+  background: color-mix(in oklch, var(--surface-raised) 84%, black);
+  box-shadow: var(--shadow-sm);
+}
+.timer-pause-button svg {
+  width: 17px;
+  height: 17px;
+  fill: currentColor;
+}
+.timer-pause-button .resume-icon { display: none; }
+.timer-pause-button.paused .pause-icon { display: none; }
+.timer-pause-button.paused .resume-icon { display: block; }
 .red-score { background: linear-gradient(180deg, color-mix(in oklch, var(--surface) 78%, var(--red-soft)), var(--surface)); border-color: oklch(67% 0.21 22 / 0.42); }
 .blue-score { background: linear-gradient(180deg, color-mix(in oklch, var(--surface) 78%, var(--blue-soft)), var(--surface)); border-color: oklch(72% 0.16 238 / 0.42); }
 .score-chip.score-pulse { animation: scorePulse 460ms var(--ease-out); }
@@ -681,6 +709,47 @@ select option { color: oklch(18% 0.04 252); background: oklch(96% 0.018 252); }
 .table-player[data-position="blue:defense"] { left: 77%; top: 24%; }
 .table-player[data-position="blue:attack"] { left: 77%; top: 66%; }
 .preview-mode .table-player { opacity: 0.92; }
+.table-swap-button {
+  position: absolute;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  width: 66px;
+  height: 66px;
+  padding: 0;
+  border: 2px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--ink);
+  box-shadow: var(--shadow-md);
+  transform: translate(-50%, -50%);
+  touch-action: manipulation;
+}
+.table-swap-button:active {
+  transform: translate(-50%, -50%);
+}
+.table-swap-button svg {
+  width: 31px;
+  height: 31px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.table-swap-button.blue {
+  left: 52%;
+  top: 24%;
+  color: oklch(88% 0.09 238);
+  border-color: oklch(72% 0.16 238 / 0.52);
+  background: color-mix(in oklch, var(--surface-raised) 72%, var(--blue-soft));
+}
+.table-swap-button.red {
+  left: 48%;
+  top: 76%;
+  color: oklch(88% 0.12 22);
+  border-color: oklch(67% 0.21 22 / 0.52);
+  background: color-mix(in oklch, var(--surface-raised) 72%, var(--red-soft));
+}
 .table-action-popover {
   --popover-x: 50%;
   --popover-y: 50%;
@@ -711,6 +780,66 @@ select option { color: oklch(18% 0.04 252); background: oklch(96% 0.018 252); }
 .action-button span { display: block; margin-top: var(--space-1); color: var(--ink-muted); font-size: 0.78rem; }
 .action-button.positive { border-color: oklch(74% 0.14 154 / 0.32); }
 .action-button.dangerous { border-color: oklch(68% 0.19 25 / 0.32); }
+.action-deck.swap-choice-deck { grid-template-columns: 1fr; }
+.swap-suggestion-options {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+}
+.swap-choice-team-row {
+  display: flex;
+  justify-content: center;
+  gap: clamp(32px, 9vw, 72px);
+  width: 100%;
+}
+.swap-choice-none,
+.swap-choice-button {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding: 0;
+  border: 2px solid var(--line-strong);
+  border-radius: 999px;
+  box-shadow: var(--shadow-md);
+  touch-action: manipulation;
+}
+.swap-choice-none {
+  width: 76px;
+  height: 76px;
+  color: var(--ink);
+  background: var(--surface-raised);
+  font-family: var(--font-display);
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1;
+}
+.swap-choice-button {
+  width: 78px;
+  height: 78px;
+}
+.swap-choice-button svg {
+  width: 38px;
+  height: 38px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.swap-choice-button.red {
+  color: oklch(88% 0.12 22);
+  border-color: oklch(67% 0.21 22 / 0.52);
+  background: color-mix(in oklch, var(--surface-raised) 72%, var(--red-soft));
+}
+.swap-choice-button.blue {
+  color: oklch(88% 0.09 238);
+  border-color: oklch(72% 0.16 238 / 0.52);
+  background: color-mix(in oklch, var(--surface-raised) 72%, var(--blue-soft));
+}
+.swap-choice-none:active,
+.swap-choice-button:active {
+  transform: none;
+}
 .swap-row { align-items: stretch; gap: var(--space-2); flex-direction: column; }
 .swap-row button { flex: 1; border-radius: 18px; }
 .sticky-actions {
@@ -934,8 +1063,38 @@ tr:last-child td { border-bottom: 0; }
   .section-title, .subsection-heading { display: grid; grid-template-columns: 1fr; align-items: start; }
   .score-strip { align-items: stretch; }
   .score-chip { min-width: 0; }
-  .timer-chip { flex: 0.58; }
+  .timer-chip { flex: 0.58; padding-inline: 40px; }
   .timer-chip small { display: none; }
+  .timer-pause-button {
+    right: var(--space-2);
+    bottom: var(--space-2);
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+  }
+  .timer-pause-button svg { width: 14px; height: 14px; }
+  .table-swap-button {
+    width: 58px;
+    height: 58px;
+  }
+  .table-swap-button svg {
+    width: 28px;
+    height: 28px;
+  }
+  .swap-choice-none {
+    width: 66px;
+    height: 66px;
+    font-size: 1.75rem;
+  }
+  .swap-choice-button {
+    width: 68px;
+    height: 68px;
+  }
+  .swap-choice-button svg {
+    width: 32px;
+    height: 32px;
+  }
+  .swap-choice-team-row { gap: clamp(24px, 10vw, 44px); }
   .foosball-table { min-height: 62svh; }
   .table-action-popover { max-height: calc(100% - 24px); overflow: auto; }
   .recent-row { display: grid; }
@@ -2647,6 +2806,24 @@ tr:last-child td { border-bottom: 0; }
     linear-gradient(90deg, oklch(72% 0.16 238 / 0.16), oklch(72% 0.16 238 / 0.04) 42%, transparent),
     var(--surface-raised) !important;
 }
+.match-event-swap {
+  display: grid;
+  grid-template-columns: 66px minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: center;
+  padding-block: 2px;
+}
+.match-event-swap::before {
+  display: block;
+}
+.match-swap-card {
+  min-height: 50px;
+  align-content: center;
+}
+.match-swap-card span {
+  color: var(--ink-soft);
+  font-weight: 900;
+}
 .network-chart-shell {
   position: relative;
 }
@@ -2766,6 +2943,10 @@ tr:last-child td { border-bottom: 0; }
   .profile-insight-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
+  .match-event-swap {
+    grid-template-columns: 54px minmax(0, 1fr);
+    gap: var(--space-2);
+  }
   .match-event-main.centered-score {
     grid-template-columns: minmax(0, 1fr) auto;
   }
@@ -2972,4 +3153,26 @@ tr:last-child td { border-bottom: 0; }
   .inline-admin-form {
     grid-template-columns: 1fr;
   }
+}
+
+/* Final recorder table organization: teammates flank the swap button on each side. */
+.foosball-table {
+  margin-block: clamp(8px, 1.4vw, 18px);
+}
+.foosball-table .field-markings {
+  display: none;
+}
+.foosball-table .table-player[data-position="blue:attack"] { left: 28%; top: 25%; }
+.foosball-table .table-player[data-position="blue:defense"] { left: 72%; top: 25%; }
+.foosball-table .table-player[data-position="red:defense"] { left: 28%; top: 75%; }
+.foosball-table .table-player[data-position="red:attack"] { left: 72%; top: 75%; }
+.foosball-table .table-swap-button.blue { left: 50%; top: 25%; }
+.foosball-table .table-swap-button.red { left: 50%; top: 75%; }
+
+@media (max-width: 640px) {
+  .foosball-table { margin-block: 8px 14px; }
+  .foosball-table .table-player[data-position="blue:attack"] { left: 26%; top: 25%; }
+  .foosball-table .table-player[data-position="blue:defense"] { left: 74%; top: 25%; }
+  .foosball-table .table-player[data-position="red:defense"] { left: 26%; top: 75%; }
+  .foosball-table .table-player[data-position="red:attack"] { left: 74%; top: 75%; }
 }

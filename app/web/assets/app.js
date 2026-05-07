@@ -1,3 +1,3 @@
-import { init } from "./js/main.js?v=elo-math-20260505";
+import { init } from "./js/main.js?v=game-detail-swap-card-20260507";
 
 document.addEventListener("DOMContentLoaded", init);

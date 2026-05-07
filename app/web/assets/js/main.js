@@ -24,11 +24,13 @@ import {
   discardDraft,
   pauseGame,
   renderRecordPreview,
+  resolveSwapSuggestion,
   resumeDraft,
   resumeGame,
   saveDraft,
   saveGame,
-  selectActor,
+  openSpecialActions,
+  scoreDefaultGoal,
   startGame,
   undoAction,
   updateGameTypeControls,
@@ -37,8 +39,8 @@ import {
   swapSetupAcrossSides,
   swapSetupRoles,
   switchSetupTeams,
-} from "./record.js?v=root-routes-20260504";
-import { navigate, refreshCurrentPage, renderRoute, routeFromLocation } from "./router.js?v=elo-math-20260505";
+} from "./record.js?v=swap-prompt-icons-20260507";
+import { navigate, refreshCurrentPage, renderRoute, routeFromLocation } from "./router.js?v=game-detail-swap-card-20260507";
 import {
   changeGlobalGamePage,
   changeProfileGamePage,
@@ -50,7 +52,7 @@ import {
   setGlobalStatsPanel,
   clearNetworkFocus,
   setNetworkMode,
-} from "./stats.js?v=root-routes-20260504";
+} from "./stats.js?v=game-detail-swap-card-20260507";
 import {
   closeLogin,
   logout,
@@ -65,8 +67,103 @@ import { state } from "./state.js";
 import { flushTelemetry, initializeTelemetry, track } from "./telemetry.js";
 
 const SITE_MAP_TARGET = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+const ACTOR_LONG_PRESS_MS = 520;
+const ACTOR_LONG_PRESS_MOVE_PX = 12;
+
+let actorLongPress = null;
+let suppressNextActorClick = "";
+let suppressNextActorClickTimer = 0;
+let suppressNextSwapClick = "";
+let suppressNextSwapClickTimer = 0;
+
+function clearActorLongPress() {
+  if (actorLongPress?.timerId) window.clearTimeout(actorLongPress.timerId);
+  actorLongPress = null;
+}
+
+function suppressActorClick(actor) {
+  suppressNextActorClick = actor;
+  if (suppressNextActorClickTimer) window.clearTimeout(suppressNextActorClickTimer);
+  suppressNextActorClickTimer = window.setTimeout(() => {
+    if (suppressNextActorClick === actor) suppressNextActorClick = "";
+    suppressNextActorClickTimer = 0;
+  }, 900);
+}
+
+function consumeSuppressedActorClick(actor) {
+  if (suppressNextActorClick !== actor) return false;
+  suppressNextActorClick = "";
+  if (suppressNextActorClickTimer) window.clearTimeout(suppressNextActorClickTimer);
+  suppressNextActorClickTimer = 0;
+  return true;
+}
+
+function suppressSwapClick(side) {
+  suppressNextSwapClick = side;
+  if (suppressNextSwapClickTimer) window.clearTimeout(suppressNextSwapClickTimer);
+  suppressNextSwapClickTimer = window.setTimeout(() => {
+    if (suppressNextSwapClick === side) suppressNextSwapClick = "";
+    suppressNextSwapClickTimer = 0;
+  }, 700);
+}
+
+function consumeSuppressedSwapClick(side) {
+  if (suppressNextSwapClick !== side) return false;
+  suppressNextSwapClick = "";
+  if (suppressNextSwapClickTimer) window.clearTimeout(suppressNextSwapClickTimer);
+  suppressNextSwapClickTimer = 0;
+  return true;
+}
+
+function bindActorLongPress() {
+  document.addEventListener("pointerdown", (event) => {
+    const actorButton = event.target.closest("[data-actor]");
+    if (!actorButton || !state.currentGame || actorButton.disabled) return;
+    if (typeof event.button === "number" && event.button !== 0) return;
+    clearActorLongPress();
+    const actor = actorButton.dataset.actor;
+    actorLongPress = {
+      actor,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      timerId: window.setTimeout(() => {
+        if (!actorLongPress || actorLongPress.actor !== actor) return;
+        suppressActorClick(actor);
+        openSpecialActions(actor);
+        clearActorLongPress();
+      }, ACTOR_LONG_PRESS_MS),
+    };
+  });
+
+  document.addEventListener("pointermove", (event) => {
+    if (!actorLongPress || actorLongPress.pointerId !== event.pointerId) return;
+    const distanceX = Math.abs(event.clientX - actorLongPress.startX);
+    const distanceY = Math.abs(event.clientY - actorLongPress.startY);
+    if (distanceX > ACTOR_LONG_PRESS_MOVE_PX || distanceY > ACTOR_LONG_PRESS_MOVE_PX) clearActorLongPress();
+  });
+
+  document.addEventListener("pointerup", clearActorLongPress);
+  document.addEventListener("pointercancel", clearActorLongPress);
+  document.addEventListener("contextmenu", (event) => {
+    if (!event.target.closest("[data-actor]")) return;
+    event.preventDefault();
+  });
+}
 
 function bindEvents() {
+  bindActorLongPress();
+
+  document.addEventListener("pointerup", (event) => {
+    const swapButton = event.target.closest("[data-table-swap]");
+    if (!swapButton || swapButton.disabled) return;
+    const side = swapButton.dataset.tableSwap;
+    if (side !== "red" && side !== "blue") return;
+    event.preventDefault();
+    suppressSwapClick(side);
+    addSwapAction(side);
+  });
+
   document.addEventListener("click", (event) => {
     if (event.target.closest("[data-site-map-trigger]")) {
       window.open(SITE_MAP_TARGET, "_blank", "noopener,noreferrer");
@@ -94,15 +191,37 @@ function bindEvents() {
       return;
     }
 
+    const tableSwapButton = event.target.closest("[data-table-swap]");
+    if (tableSwapButton) {
+      const side = tableSwapButton.dataset.tableSwap;
+      if (consumeSuppressedSwapClick(side)) {
+        event.preventDefault();
+        return;
+      }
+      if (side === "red" || side === "blue") addSwapAction(side);
+      return;
+    }
+
     const actorButton = event.target.closest("[data-actor]");
     if (actorButton && state.currentGame) {
-      selectActor(actorButton.dataset.actor);
+      const actor = actorButton.dataset.actor;
+      if (consumeSuppressedActorClick(actor)) {
+        event.preventDefault();
+        return;
+      }
+      scoreDefaultGoal(actor);
       return;
     }
 
     const actionButton = event.target.closest("[data-action]");
     if (actionButton) {
       addScoringAction(actionButton.dataset.action);
+      return;
+    }
+
+    const swapSuggestionButton = event.target.closest("[data-swap-suggestion]");
+    if (swapSuggestionButton) {
+      resolveSwapSuggestion(swapSuggestionButton.dataset.swapSuggestion);
       return;
     }
 
@@ -243,12 +362,12 @@ function bindEvents() {
   $("#resumeDraftButton")?.addEventListener("click", resumeDraft);
   $("#discardDraftButton")?.addEventListener("click", discardDraft);
   $("#undoButton")?.addEventListener("click", undoAction);
-  $("#pauseGameButton")?.addEventListener("click", pauseGame);
-  $("#resumeGameButton")?.addEventListener("click", resumeGame);
+  $("#pauseGameButton")?.addEventListener("click", () => {
+    if (state.currentGame?.paused) resumeGame();
+    else pauseGame();
+  });
   $("#cancelGameButton")?.addEventListener("click", cancelGame);
   $("#saveGameButton")?.addEventListener("click", saveGame);
-  $("#swapRedButton")?.addEventListener("click", () => addSwapAction("red"));
-  $("#swapBlueButton")?.addEventListener("click", () => addSwapAction("blue"));
   $("#clearSelectedPlayerButton")?.addEventListener("click", clearSelectedActor);
 
   $("#profilePlayerSelect")?.addEventListener("change", (event) => loadProfile(event.target.value));

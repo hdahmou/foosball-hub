@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700;900&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/assets/styles.css?v=footer-legal-20260504" />
+    <link rel="stylesheet" href="/assets/styles.css?v=game-detail-swap-card-20260507" />
     <script>
       window.MathJax = {
         tex: { inlineMath: [["\\(", "\\)"]], displayMath: [["\\[", "\\]"]] },
@@ -19,7 +19,7 @@
     <script src="https://cdn.jsdelivr.net/npm/jdenticon@3.3.0/dist/jdenticon.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js" defer></script>
     <script id="MathJax-script" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js" defer></script>
-    <script src="/assets/app.js?v=elo-math-20260505" type="module"></script>
+    <script src="/assets/app.js?v=game-detail-swap-card-20260507" type="module"></script>
   </head>
   <body>
     <a class="skip-link" href="#mainContent">Skip to content</a>
@@ -195,7 +195,20 @@
             <section id="tableStage" class="table-stage hidden" aria-live="polite">
               <div class="score-strip">
                 <div class="score-chip red-score"><span>Red</span><strong id="redScore">0</strong></div>
-                <div class="score-chip timer-chip"><span id="liveGameType">Preview</span><strong id="liveClock">00:00</strong><small id="scoreTargetLabel">Save at 10+</small></div>
+                <div class="score-chip timer-chip">
+                  <span id="liveGameType">Preview</span>
+                  <strong id="liveClock">00:00</strong>
+                  <small id="scoreTargetLabel">Save at 10+</small>
+                  <button id="pauseGameButton" class="timer-pause-button hidden" type="button" aria-label="Pause game">
+                    <svg class="pause-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                      <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+                      <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+                    </svg>
+                    <svg class="resume-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                      <path d="M8 5v14l11-7z"></path>
+                    </svg>
+                  </button>
+                </div>
                 <div class="score-chip blue-score"><span>Blue</span><strong id="blueScore">0</strong></div>
               </div>
 
@@ -217,6 +230,22 @@
                   <span class="rod blue rod-b1"><i class="foosman" style="--p:50%"></i></span>
                 </div>
                 <div id="tablePlayers" class="table-players"></div>
+                <button id="swapBlueButton" class="table-swap-button blue" type="button" data-table-swap="blue" aria-label="Swap blue roles">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M7 7h10l-3-3"></path>
+                    <path d="m17 7-3 3"></path>
+                    <path d="M17 17H7l3 3"></path>
+                    <path d="m7 17 3-3"></path>
+                  </svg>
+                </button>
+                <button id="swapRedButton" class="table-swap-button red" type="button" data-table-swap="red" aria-label="Swap red roles">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M7 7h10l-3-3"></path>
+                    <path d="m17 7-3 3"></path>
+                    <path d="M17 17H7l3 3"></path>
+                    <path d="m7 17 3-3"></path>
+                  </svg>
+                </button>
                 <div id="tableActionPopover" class="table-action-popover hidden" aria-live="polite"></div>
               </div>
 
@@ -226,21 +255,15 @@
                 <div id="playerActionSheet" class="player-action-sheet hidden">
                   <div class="selected-player-card">
                     <div>
-                      <span>Selected player</span>
+                      <span id="selectedPlayerContextLabel">Selected player</span>
                       <strong id="selectedPlayerLabel">Tap a face</strong>
                     </div>
                     <button id="clearSelectedPlayerButton" type="button" class="ghost-button small" aria-label="Close action choices">×</button>
                   </div>
                   <div id="actionDeck" class="action-deck"></div>
                 </div>
-                <div id="selectPlayerHint" class="select-player-hint">Tap a player face to show scoring options.</div>
-                <div class="swap-row">
-                  <button id="swapRedButton" class="ghost-button" type="button">Swap red roles</button>
-                  <button id="swapBlueButton" class="ghost-button" type="button">Swap blue roles</button>
-                </div>
+                <div id="selectPlayerHint" class="select-player-hint">Ready for the next scorer.</div>
                 <div class="recorder-actions sticky-actions">
-                  <button id="pauseGameButton" class="ghost-button" type="button">Stop clock</button>
-                  <button id="resumeGameButton" class="primary-button hidden" type="button">Resume</button>
                   <button id="undoButton" class="ghost-button" type="button">Undo</button>
                   <button id="cancelGameButton" class="danger-button" type="button">Cancel</button>
                   <button id="saveGameButton" class="primary-button" type="button">Save</button>

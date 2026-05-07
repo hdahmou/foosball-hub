@@ -859,8 +859,10 @@ export function closeGameDetail() {
 
 function actionIcon(actionType) {
   if (actionType === "swap_players") return "↔";
-  if (actionType?.includes("gamelle")) return "🔥";
-  if (actionType?.includes("lob")) return "↟";
+  if (actionType === "gamelle_lob") return "💫";
+  if (actionType === "lob_goal") return "🛫";
+  if (actionType === "lob_gamelle") return "🧨";
+  if (actionType === "gamelle") return "💥";
   if (actionType === "suicide_goal") return "🤡";
   return "⚽";
 }
@@ -931,10 +933,20 @@ function playByPlayMarkup(events) {
   if (!events.length) return `<div class="empty-state">No play-by-play was stored for this game.</div>`;
   return `
     <ol class="match-event-feed">
-      ${events.map((item) => `
+      ${events.map((item) => item.action_type === "swap_players" ? `
+        <li class="match-event match-event-swap ${escapeHtml(eventSideClass(item))}">
+          <div class="match-event-rail">
+            <span class="match-event-dot" aria-hidden="true" style="font-size: 20px;">${escapeHtml(actionIcon(item.action_type))}</span>
+            <time>${escapeHtml(formatRelativeSeconds(item.time))}</time>
+          </div>
+          <article class="match-event-card match-swap-card">
+            <span>positions switched</span>
+          </article>
+        </li>
+      ` : `
         <li class="match-event ${escapeHtml(eventSideClass(item))}">
           <div class="match-event-rail">
-            <span class="match-event-dot" aria-hidden="true">${escapeHtml(actionIcon(item.action_type))}</span>
+            <span class="match-event-dot" aria-hidden="true" style="font-size: 20px;">${escapeHtml(actionIcon(item.action_type))}</span>
             <time>${escapeHtml(formatRelativeSeconds(item.time))}</time>
           </div>
           <article class="match-event-card">
