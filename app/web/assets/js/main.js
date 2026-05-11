@@ -77,6 +77,90 @@ let suppressNextActorClickTimer = 0;
 let suppressNextSwapClick = "";
 let suppressNextSwapClickTimer = 0;
 
+function fullscreenElement() {
+  return document.fullscreenElement || document.webkitFullscreenElement || null;
+}
+
+function fullscreenSupported() {
+  const root = document.documentElement;
+  return Boolean(root?.requestFullscreen || root?.webkitRequestFullscreen);
+}
+
+function orientationLockSupported() {
+  return Boolean(window.screen?.orientation?.lock);
+}
+
+function updateFullscreenButton() {
+  const button = $("#fullscreenGameButton");
+  if (!button) return;
+  const supported = fullscreenSupported();
+  button.hidden = !supported;
+  if (!supported) return;
+  const active = Boolean(fullscreenElement());
+  button.classList.toggle("active", active);
+  button.setAttribute("aria-pressed", String(active));
+  button.setAttribute("aria-label", active ? "Exit fullscreen" : "Use fullscreen landscape");
+  button.title = active ? "Exit fullscreen" : "Use fullscreen landscape";
+}
+
+async function lockRecorderLandscape() {
+  if (!orientationLockSupported()) return false;
+  try {
+    await window.screen.orientation.lock("landscape");
+    return true;
+  } catch (error) {
+    track("record.orientation_lock_failed", { message: error?.message || "unknown" });
+    return false;
+  }
+}
+
+function unlockRecorderOrientation() {
+  try {
+    window.screen?.orientation?.unlock?.();
+  } catch (error) {
+    track("record.orientation_unlock_failed", { message: error?.message || "unknown" });
+  }
+}
+
+async function exitRecorderFullscreen() {
+  const exit = document.exitFullscreen || document.webkitExitFullscreen;
+  try {
+    if (fullscreenElement() && exit) await exit.call(document);
+  } catch (error) {
+    track("record.fullscreen_exit_failed", { message: error?.message || "unknown" });
+  } finally {
+    unlockRecorderOrientation();
+    updateFullscreenButton();
+  }
+}
+
+function handleFullscreenChange() {
+  if (!fullscreenElement()) unlockRecorderOrientation();
+  updateFullscreenButton();
+}
+
+async function toggleRecorderFullscreen() {
+  if (!fullscreenSupported()) {
+    updateFullscreenButton();
+    return;
+  }
+  try {
+    if (fullscreenElement()) {
+      await exitRecorderFullscreen();
+      track("record.fullscreen", { active: false });
+    } else {
+      const request = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
+      await request.call(document.documentElement);
+      const landscapeLocked = await lockRecorderLandscape();
+      track("record.fullscreen", { active: true, landscape_locked: landscapeLocked });
+    }
+  } catch (error) {
+    track("record.fullscreen_failed", { message: error?.message || "unknown" });
+  } finally {
+    updateFullscreenButton();
+  }
+}
+
 function showActionReaction(actionName) {
   const stage = $("#foosballTable");
   if (!stage || stage.classList.contains("hidden")) return;
@@ -396,12 +480,19 @@ function bindEvents() {
   $("#resumeDraftButton")?.addEventListener("click", resumeDraft);
   $("#discardDraftButton")?.addEventListener("click", discardDraft);
   $("#undoButton")?.addEventListener("click", undoAction);
+  $("#fullscreenGameButton")?.addEventListener("click", toggleRecorderFullscreen);
   $("#pauseGameButton")?.addEventListener("click", () => {
     if (state.currentGame?.paused) resumeGame();
     else pauseGame();
   });
-  $("#cancelGameButton")?.addEventListener("click", cancelGame);
-  $("#saveGameButton")?.addEventListener("click", saveGame);
+  $("#cancelGameButton")?.addEventListener("click", () => {
+    cancelGame();
+    exitRecorderFullscreen();
+  });
+  $("#saveGameButton")?.addEventListener("click", async () => {
+    await saveGame();
+    if (!state.currentGame) exitRecorderFullscreen();
+  });
   $("#clearSelectedPlayerButton")?.addEventListener("click", clearSelectedActor);
 
   $("#profilePlayerSelect")?.addEventListener("change", (event) => loadProfile(event.target.value));
@@ -415,11 +506,14 @@ function bindEvents() {
   $("#passwordForm")?.addEventListener("submit", submitPasswordChange);
 
   window.addEventListener("popstate", () => renderRoute(routeFromLocation()));
+  document.addEventListener("fullscreenchange", handleFullscreenChange);
+  document.addEventListener("webkitfullscreenchange", handleFullscreenChange);
   window.addEventListener("resize", () => {
     afterNextPaint(() => {
       resizeCharts();
       refreshAvatars();
       refreshFocusableState();
+      updateFullscreenButton();
     }, 1);
   });
   window.addEventListener("beforeunload", () => {
@@ -439,6 +533,7 @@ export async function init() {
   initializeTelemetry();
   setSessionChangeHandler(refreshCurrentPage);
   bindEvents();
+  updateFullscreenButton();
   updateGameTypeControls();
   await renderRoute(routeFromLocation());
   [80, 220, 600, 1400].forEach((delay) => window.setTimeout(() => {
