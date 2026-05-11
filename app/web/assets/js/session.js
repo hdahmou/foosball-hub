@@ -117,9 +117,18 @@ export function renderAccountPanel() {
   const identity = $("#accountIdentity");
   if (identity) {
     const elo = state.me?.is_competitive ? roundedElo(state.me?.current_elo) : null;
-    const eloMarkup = elo === null ? "" : ` · ${elo} ELO ${leagueBadge(elo, "league-badge-small")}`;
+    const status = state.me?.is_competitive ? "Competitive ranking enabled" : "Casual mode";
     identity.innerHTML = state.me
-      ? `<div class="mini-player account-mini">${avatarSvg(playerName(state.me), "avatar account-avatar")}<span><strong>${escapeHtml(state.me.username)}</strong><span>${state.me.is_competitive ? "Competitive ranking enabled" : "Casual mode"}${eloMarkup}</span></span></div>`
+      ? `
+        <div class="account-mini">
+          ${avatarSvg(playerName(state.me), "avatar account-avatar")}
+          <span class="account-copy">
+            <strong>${escapeHtml(state.me.username)}</strong>
+            <span>${escapeHtml(status)}</span>
+          </span>
+          ${elo === null ? "" : `<span class="account-elo"><strong>${elo}</strong><span>ELO</span>${leagueBadge(elo, "league-badge-small")}</span>`}
+        </div>
+      `
       : `<div class="empty-state">Sign in first.</div>`;
     refreshAvatars(identity);
   }

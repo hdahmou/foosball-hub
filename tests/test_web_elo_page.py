@@ -23,9 +23,9 @@ class WebEloPageTests(unittest.TestCase):
         self.assertIn('page?.classList.remove("hidden");', router_js)
         self.assertIn('typesetMath(page);', router_js)
         self.assertIn('finalizeRoute("How ELO works")', router_js)
-        self.assertIn('/assets/app.js?v=record-choice-close-20260507', index_html)
-        self.assertIn('./js/main.js?v=record-choice-close-20260507', app_js)
-        self.assertIn('./router.js?v=record-choice-close-20260507', main_js)
+        self.assertIn('/assets/app.js?v=no-swap-reaction-20260511', index_html)
+        self.assertIn('./js/main.js?v=no-swap-reaction-20260511', app_js)
+        self.assertIn('./router.js?v=pagination-rank-list-20260511', main_js)
         self.assertIn(".math-display", styles_css)
 
     def test_elo_page_explains_formula_facts(self):

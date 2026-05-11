@@ -1,3 +1,3 @@
-import { init } from "./js/main.js?v=record-choice-close-20260507";
+import { init } from "./js/main.js?v=no-swap-reaction-20260511";
 
 document.addEventListener("DOMContentLoaded", init);

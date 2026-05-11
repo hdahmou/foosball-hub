@@ -426,7 +426,7 @@ def _build_public_stats(games: list[dict[str, Any]], player_count: int = 0) -> d
             ] if total_games else [],
         },
         "facts": [
-            {"label": "Rush hour", "value": f"{best_hour['hour']:02d}:{best_hour['minute']:02d}" if best_hour else "—", "detail": f"{best_hour['games']} games started around then" if best_hour else "Not enough matches yet."},
+            {"label": "Peak slot", "value": f"{best_hour['hour']:02d}:{best_hour['minute']:02d}" if best_hour else "—", "detail": f"{best_hour['games']} games started around then" if best_hour else "Not enough matches yet."},
             {"label": "Chaos index", "value": f"{round((points_per_minute or 0) * 10) / 10} pts/min", "detail": "Average scoring pace this season."},
             {"label": "Drama rate", "value": f"{round((closest_share or 0) * 100)}%", "detail": "Matches decided by one point or less."},
             {"label": "Hot hand", "value": f"W{streaks['current_win']}" if streaks['current_win'] else "—", "detail": "Longest current winning streak."},

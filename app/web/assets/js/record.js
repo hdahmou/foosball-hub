@@ -2,17 +2,11 @@ import { request } from "./api.js";
 import { $, $$, closeModal, escapeHtml, hideMessage, openModal, setText, showMessage } from "./dom.js";
 import { applySessionPayload, renderSession } from "./session.js";
 import { avatarSvg, refreshAvatars } from "./avatars.js";
+import { actionIcon } from "./action-icons.js?v=shared-action-icons-20260510";
 import { ACTION_LABELS, ACTIONS, IMPACTS, SELECT_IDS, STORAGE, STRICT_GAME_TYPE, STRICT_TARGET, state } from "./state.js";
 import { asNumber, formatClock, getPlayer, playerId, playerName } from "./utils.js";
 import { setBusy, toast } from "./ui.js";
 import { track } from "./telemetry.js";
-
-const PLAYER_POPOVER_COORDS = {
-  "blue:attack": { x: "30%", y: "24%", className: "from-blue" },
-  "blue:defense": { x: "76%", y: "24%", className: "from-blue" },
-  "red:defense": { x: "24%", y: "76%", className: "from-red" },
-  "red:attack": { x: "70%", y: "76%", className: "from-red" },
-};
 
 const DEFAULT_SCORING_ACTION = "goal";
 const SPECIAL_ACTIONS = ACTIONS.filter((action) => action.name !== DEFAULT_SCORING_ACTION);
@@ -49,6 +43,7 @@ export async function loadRecordBootstrap({ force = false } = {}) {
 }
 
 export function renderRecordLocked() {
+  document.body.classList.remove("record-live-mode");
   if (state.currentGame) {
     saveDraft();
     stopTimer();
@@ -126,10 +121,13 @@ function roleSlotMarkup(key, ids, duplicateSet) {
   return `
     <article class="setup-assignment ${escapeHtml(meta.side)} ${active ? "active" : ""} ${duplicated ? "duplicate" : ""}" data-setup-slot="${escapeHtml(key)}">
       <button class="setup-slot-button" type="button" data-setup-slot="${escapeHtml(key)}" aria-label="Choose ${escapeHtml(meta.sideLabel)} ${escapeHtml(meta.roleLabel)}">
-        ${avatarSvg(playerName(player), "avatar setup-avatar")}
+        <span class="setup-avatar-wrap">
+          ${avatarSvg(playerName(player), "avatar setup-avatar")}
+          ${roleBadgeMarkup(meta.position)}
+        </span>
         <span>
           <strong>${escapeHtml(playerName(player))}</strong>
-          <small>${escapeHtml(meta.sideLabel)} ${escapeHtml(meta.roleLabel)}</small>
+          <small class="setup-role-text">${escapeHtml(`${meta.sideLabel} side`)}</small>
         </span>
       </button>
       <div class="setup-card-actions">
@@ -166,7 +164,6 @@ function rosterPlayerMarkup(player, assignedKeys) {
 function renderSetupPlayerPickerModal() {
   const modal = $("#setupPlayerModal");
   const title = $("#setupPlayerPickerTitle");
-  const copy = $("#setupPlayerPickerCopy");
   const content = $("#setupPlayerPickerContent");
   const key = state.activeSetupKey;
   const meta = SETUP_LABELS[key];
@@ -175,9 +172,6 @@ function renderSetupPlayerPickerModal() {
   const ids = selectedSetupIds();
   const assignedKeys = new Map(Object.entries(ids).filter(([, id]) => id).map(([slotKey, id]) => [String(id), slotKey]));
   if (title) title.textContent = `Choose ${meta.sideLabel} ${meta.roleLabel}`;
-  if (copy) {
-    copy.textContent = "Players are sorted by current-season games. Pick a player to fill this slot; picking someone already seated swaps the two slots.";
-  }
   content.innerHTML = sortedRosterPlayers().map((player) => rosterPlayerMarkup(player, assignedKeys)).join("")
     || `<div class="empty-state">No players available.</div>`;
   refreshAvatars(modal);
@@ -397,6 +391,18 @@ function scoringActionsCount(game) {
   return (game?.actions || []).filter((action) => action.name !== "swap_players").length;
 }
 
+function actionCountLabel(game) {
+  const actions = game?.actions || [];
+  const total = actions.length;
+  const scoring = scoringActionsCount(game);
+  const swaps = total - scoring;
+  if (!total) return "0 actions";
+  const parts = [`${total} action${total === 1 ? "" : "s"}`];
+  if (scoring) parts.push(`${scoring} score${scoring === 1 ? "" : "s"}`);
+  if (swaps) parts.push(`${swaps} swap${swaps === 1 ? "" : "s"}`);
+  return parts.join(" · ");
+}
+
 function gameCanBeSaved(game) {
   if (!game) return false;
   return game.scores.red !== game.scores.blue && Math.max(game.scores.red, game.scores.blue) >= STRICT_TARGET;
@@ -441,6 +447,7 @@ function renderTablePlayers(game = state.currentGame) {
 }
 
 export function renderRecordPreview() {
+  document.body.classList.toggle("record-live-mode", Boolean(state.currentGame));
   if (!state.authenticated) {
     renderRecordLocked();
     return;
@@ -474,6 +481,7 @@ export function renderRecordPreview() {
 
 export function renderLiveGame() {
   const game = state.currentGame;
+  document.body.classList.toggle("record-live-mode", Boolean(game));
   $("#setupCard")?.classList.toggle("hidden", Boolean(game));
   $("#tableStage")?.classList.toggle("hidden", !game);
   $("#liveControls")?.classList.toggle("hidden", !game);
@@ -492,8 +500,7 @@ export function renderLiveGame() {
   setText("#scoreTargetLabel", targetLabel(game.gameType));
   setText("#scoreTarget", String(game.targetScore));
   $("#strictStopNotice")?.classList.toggle("hidden", !gameCanBeSaved(game));
-  const scoringCount = scoringActionsCount(game);
-  setText("#actionCount", `${scoringCount} scoring event${scoringCount === 1 ? "" : "s"}`);
+  setText("#actionCount", actionCountLabel(game));
 
   const paused = Boolean(game.paused);
   const locked = Boolean(game.locked);
@@ -508,12 +515,8 @@ export function renderLiveGame() {
   if (clockButton) clockButton.title = paused ? "Resume game" : "Pause game";
 
   const sheet = $("#playerActionSheet");
-  const hint = $("#selectPlayerHint");
   const hasSelection = Boolean(game.selectedActor);
-  const hasSwapPrompt = Boolean(game.pendingSwapPrompt && !paused && !locked);
-  const hasActionBox = hasSelection || hasSwapPrompt;
-  sheet?.classList.toggle("hidden", !hasActionBox);
-  hint?.classList.toggle("hidden", hasActionBox);
+  sheet?.classList.add("hidden");
 
   if (hasSelection) {
     const [side, position] = game.selectedActor.split(":");
@@ -521,13 +524,9 @@ export function renderLiveGame() {
     $("#selectedPlayerContextLabel")?.classList.remove("hidden");
     setText("#selectedPlayerContextLabel", "Special goals");
     setText("#selectedPlayerLabel", `${playerName(selected)} · ${position}`);
-  } else if (hasSwapPrompt) {
-    $("#selectedPlayerContextLabel")?.classList.add("hidden");
-    setText("#selectedPlayerLabel", "Any teammates swapping positions?");
   }
 
   renderTablePlayers(game);
-  renderActionDeck(game);
   renderTableActionPopover(game);
   renderActionList(game);
   saveDraft();
@@ -560,36 +559,36 @@ function actionDisabledReason(game, action) {
   return "";
 }
 
-function actionButtonMarkup(action, disabledReason = "") {
-  const disabled = Boolean(disabledReason);
-  return `
-    <button class="action-button ${escapeHtml(actionTone(action))}" type="button" data-action="${escapeHtml(action.name)}" ${disabled ? "disabled" : ""}>
-      <strong>${escapeHtml(action.short)} · ${escapeHtml(action.label)}</strong>
-      <span>${escapeHtml(disabledReason || action.detail)}</span>
-    </button>
-  `;
+function signedPoints(value) {
+  if (!value) return "";
+  return value > 0 ? `+${value}` : `−${Math.abs(value)}`;
 }
 
-function renderActionDeck(game) {
-  const container = $("#actionDeck");
-  if (!container) return;
-  container.classList.toggle("swap-choice-deck", Boolean(game.pendingSwapPrompt && !game.locked && !game.paused));
-  if (game.pendingSwapPrompt && !game.locked && !game.paused) {
-    container.innerHTML = swapSuggestionMarkup(game.pendingSwapPrompt);
-    return;
-  }
-  if (!game.selectedActor) {
-    container.innerHTML = "";
-    return;
-  }
-  container.innerHTML = SPECIAL_ACTIONS.map((action) => actionButtonMarkup(action, actionDisabledReason(game, action))).join("");
+function actionImpactLabel(action) {
+  const impact = IMPACTS[action.name] || { actor: 0, other: 0 };
+  const parts = [];
+  if (impact.actor) parts.push(signedPoints(impact.actor));
+  if (impact.other) parts.push(signedPoints(impact.other));
+  return parts.join(" / ");
+}
+
+function actionButtonMarkup(action, disabledReason = "") {
+  const disabled = Boolean(disabledReason);
+  const impactLabel = actionImpactLabel(action);
+  const label = [action.label, impactLabel, disabledReason].filter(Boolean).join(". ");
+  return `
+    <button class="action-button ${escapeHtml(actionTone(action))}" type="button" data-action="${escapeHtml(action.name)}" aria-label="${escapeHtml(label)}" ${disabled ? "disabled" : ""}>
+      <span class="action-emoji" aria-hidden="true">${escapeHtml(actionIcon(action.name))}</span>
+      <strong>${escapeHtml(action.label)}</strong>
+      <small class="action-impact">${escapeHtml(impactLabel)}</small>
+    </button>
+  `;
 }
 
 function renderTableActionPopover(game) {
   const popover = $("#tableActionPopover");
   if (!popover) return;
-  const prompt = game?.pendingSwapPrompt;
-  const actorKey = game?.selectedActor || prompt?.actorKey;
+  const actorKey = game?.selectedActor;
   if (!actorKey) {
     popover.className = "table-action-popover hidden";
     popover.innerHTML = "";
@@ -598,52 +597,20 @@ function renderTableActionPopover(game) {
 
   const [side, position] = actorKey.split(":");
   const player = game.players[side]?.[position];
-  const coords = PLAYER_POPOVER_COORDS[actorKey] || PLAYER_POPOVER_COORDS["red:attack"];
-  const showSwapPrompt = Boolean(prompt && !game.locked && !game.paused && !game.selectedActor);
-  popover.style.setProperty("--popover-x", coords.x);
-  popover.style.setProperty("--popover-y", coords.y);
-  popover.className = `table-action-popover ${coords.className}`;
+  popover.className = "table-action-popover";
   popover.innerHTML = `
     <div class="popover-heading">
       <div>
-        ${showSwapPrompt ? "" : `<span>${escapeHtml(`${side} ${position}`)}</span>`}
-        <strong>${escapeHtml(showSwapPrompt ? "Any teammates swapping positions?" : playerName(player))}</strong>
+        <span>${escapeHtml(`${side} ${position}`)}</span>
+        <strong>${escapeHtml(playerName(player))}</strong>
       </div>
       <button id="closeTableActionPopover" class="ghost-button small" type="button" aria-label="Close action choices">×</button>
     </div>
-    <div class="action-deck ${showSwapPrompt ? "swap-choice-deck" : ""}">
-      ${showSwapPrompt ? swapSuggestionMarkup(prompt) : SPECIAL_ACTIONS.map((action) => actionButtonMarkup(action, actionDisabledReason(game, action))).join("")}
+    <div class="action-deck">
+      ${SPECIAL_ACTIONS.map((action) => actionButtonMarkup(action, actionDisabledReason(game, action))).join("")}
     </div>
   `;
   refreshAvatars(popover);
-}
-
-function swapSuggestionMarkup() {
-  return `
-    <div class="swap-suggestion-options" aria-label="Choose whether teammates swapped positions">
-      <button class="swap-choice-none" type="button" data-swap-suggestion="none" aria-label="No teammates swapped positions">
-        <span aria-hidden="true">=</span>
-      </button>
-      <div class="swap-choice-team-row">
-        <button class="swap-choice-button red" type="button" data-swap-suggestion="red" aria-label="Red teammates swapped positions">
-          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-            <path d="M7 7h10l-3-3"></path>
-            <path d="m17 7-3 3"></path>
-            <path d="M17 17H7l3 3"></path>
-            <path d="m7 17 3-3"></path>
-          </svg>
-        </button>
-        <button class="swap-choice-button blue" type="button" data-swap-suggestion="blue" aria-label="Blue teammates swapped positions">
-          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-            <path d="M7 7h10l-3-3"></path>
-            <path d="m17 7-3 3"></path>
-            <path d="M17 17H7l3 3"></path>
-            <path d="m7 17 3-3"></path>
-          </svg>
-        </button>
-      </div>
-    </div>
-  `;
 }
 
 function describeAction(action) {
@@ -663,7 +630,7 @@ function renderActionList(game) {
 export function openSpecialActions(actorKey) {
   const game = state.currentGame;
   if (!game || game.locked || !actorKey) return;
-  if (game.selectedActor || game.pendingSwapPrompt) return;
+  if (game.selectedActor) return;
   const [side, position] = actorKey.split(":");
   const player = game.players[side]?.[position];
   if (!player) return;
@@ -692,32 +659,32 @@ function pulseScore(side) {
 
 export function addScoringAction(actionName) {
   const game = state.currentGame;
-  if (!game || !game.selectedActor) return;
-  addScoringActionForActor(game.selectedActor, actionName, "special");
+  if (!game || !game.selectedActor) return false;
+  return addScoringActionForActor(game.selectedActor, actionName, "special");
 }
 
 export function scoreDefaultGoal(actorKey) {
   const game = state.currentGame;
-  if (!game || game.selectedActor || game.pendingSwapPrompt) return;
-  addScoringActionForActor(actorKey, DEFAULT_SCORING_ACTION, "quick");
+  if (!game || game.selectedActor) return false;
+  return addScoringActionForActor(actorKey, DEFAULT_SCORING_ACTION, "quick");
 }
 
 function addScoringActionForActor(actorKey, actionName, source) {
   const game = state.currentGame;
-  if (!game || !actorKey) return;
+  if (!game || !actorKey) return false;
   game.selectedActor = null; // Close any open action choices immediately after the tap.
   game.pendingSwapPrompt = null;
 
   if (game.locked || game.paused) {
     renderLiveGame();
-    return;
+    return false;
   }
 
   const [side, position] = actorKey.split(":");
   const player = game.players[side]?.[position];
   if (!player) {
     renderLiveGame();
-    return;
+    return false;
   }
   const action = {
     name: actionName,
@@ -734,13 +701,6 @@ function addScoringActionForActor(actorKey, actionName, source) {
   game.actions.push(action);
   game.scores.red = nextRed;
   game.scores.blue = nextBlue;
-  game.pendingSwapPrompt = {
-    actionIndex: game.actions.length - 1,
-    actionName,
-    actorKey,
-    playerName: playerName(player),
-    offsetTime: action.offset_time,
-  };
   track("record.action", {
     action_type: actionName,
     side,
@@ -751,10 +711,12 @@ function addScoringActionForActor(actorKey, actionName, source) {
     offset_seconds: action.offset_time,
     source,
   });
-  pulseScore(side);
   if (navigator.vibrate) navigator.vibrate(18);
 
   renderLiveGame();
+  if (delta.red !== 0) pulseScore("red");
+  if (delta.blue !== 0) pulseScore("blue");
+  return true;
 }
 
 function appendSwapAction(game, side, offset, source = "manual") {
@@ -768,30 +730,11 @@ function appendSwapAction(game, side, offset, source = "manual") {
 
 export function addSwapAction(side) {
   const game = state.currentGame;
-  if (!game || game.locked || game.paused) return;
-  if (game.selectedActor || game.pendingSwapPrompt) return;
+  if (side !== "red" && side !== "blue") return false;
+  if (!game || game.locked || game.paused) return false;
   appendSwapAction(game, side, Math.floor(currentElapsed()));
   renderLiveGame();
-}
-
-export function resolveSwapSuggestion(choice) {
-  const game = state.currentGame;
-  if (!game?.pendingSwapPrompt) return;
-  const prompt = game.pendingSwapPrompt;
-  const normalizedChoice = choice === "red" || choice === "blue" ? choice : "none";
-  game.pendingSwapPrompt = null;
-  track("record.swap_suggestion", { choice: normalizedChoice });
-  if (game.locked || game.paused) {
-    renderLiveGame();
-    return;
-  }
-  if (normalizedChoice === "red" || normalizedChoice === "blue") {
-    appendSwapAction(game, normalizedChoice, Math.floor(asNumber(prompt.offsetTime, currentElapsed())), "suggestion");
-    renderLiveGame();
-    return;
-  }
-  hideMessage("#recorderMessage");
-  renderLiveGame();
+  return true;
 }
 
 export function startGame() {
@@ -884,6 +827,7 @@ export function saveDraft() {
     ...state.currentGame,
     elapsedBase: state.currentGame.locked || state.currentGame.paused ? state.currentGame.elapsedBase : elapsed,
     durationSeconds: state.currentGame.locked || state.currentGame.paused ? state.currentGame.durationSeconds : elapsed,
+    pendingSwapPrompt: null,
     savedAt: new Date().toISOString(),
   };
   localStorage.setItem(STORAGE.draft, JSON.stringify(draft));
@@ -904,6 +848,7 @@ export function resumeDraft() {
     state.currentGame.elapsedBase = draft.locked || draft.paused ? asNumber(draft.durationSeconds, draft.elapsedBase) : asNumber(draft.elapsedBase, draft.durationSeconds);
     state.currentGame.durationSeconds = asNumber(draft.durationSeconds, state.currentGame.elapsedBase);
     state.currentGame.selectedActor = null;
+    state.currentGame.pendingSwapPrompt = null;
     track("record.draft_resume", { actions: state.currentGame.actions?.length || 0 });
     recomputeGame();
     if (!state.currentGame.paused && !state.currentGame.startedMs) {

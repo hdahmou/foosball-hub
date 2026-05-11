@@ -1,11 +1,11 @@
 import { $, $$ } from "./dom.js";
 import { replayCharts } from "./charts.js?v=root-routes-20260504";
 import { refreshAvatars } from "./avatars.js";
-import { loadAdminDashboard } from "./admin.js?v=root-routes-20260504";
+import { loadAdminDashboard } from "./admin.js?v=admin-password-table-20260511";
 import { loadHomeBootstrap } from "./home.js?v=root-routes-20260504";
-import { loadRecordBootstrap, renderRecordPreview } from "./record.js?v=record-choice-close-20260507";
-import { loadPrivateDashboard, populateStatsSeasonSelect, renderPrivateLocked, setStatsPanel } from "./stats.js?v=game-detail-swap-card-20260507";
-import { loadAccountSettings, openLogin } from "./session.js?v=root-routes-20260504";
+import { loadRecordBootstrap, renderRecordPreview } from "./record.js?v=action-reactions-20260511";
+import { loadPrivateDashboard, populateStatsSeasonSelect, renderPrivateLocked, setStatsPanel } from "./stats.js?v=pagination-rank-list-20260511";
+import { loadAccountSettings, openLogin } from "./session.js?v=account-card-layout-20260511";
 import { state } from "./state.js";
 import { afterNextPaint, refreshFocusableState, toast } from "./ui.js";
 import { beginPageView, track } from "./telemetry.js";
@@ -68,6 +68,7 @@ export async function renderRoute(route = routeFromLocation(), { force = false }
   renderNav();
   $$('.page-view').forEach((page) => page.classList.add("hidden"));
   document.body.classList.toggle("record-mode", route === "/record");
+  if (route !== "/record") document.body.classList.remove("record-live-mode");
 
   if (route === "/record") {
     $("#recordPage")?.classList.remove("hidden");
@@ -85,7 +86,7 @@ export async function renderRoute(route = routeFromLocation(), { force = false }
     if (state.authenticated) await loadPrivateDashboard({ force, panel });
     else renderPrivateLocked();
     setStatsPanel(panel);
-    finalizeRoute(panel === "player" ? "Player stats" : "League stats");
+    finalizeRoute(panel === "player" ? "Player profile" : "League Dashboard");
     return;
   }
 

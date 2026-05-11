@@ -1,17 +1,19 @@
 import { $, $$ } from "./dom.js";
+import { actionIcon } from "./action-icons.js?v=shared-action-icons-20260510";
 import { replayCharts, resizeCharts } from "./charts.js?v=root-routes-20260504";
 import { refreshAvatars } from "./avatars.js";
 import { afterNextPaint, refreshFocusableState } from "./ui.js";
 import {
   changeAdminPlayersPage,
   deleteAdminPlayer,
+  refreshGeneratedAdminPassword,
   resetAdminPassword,
   setAdminPanel,
   submitAdminPlayer,
   submitAdminSeason,
   submitDeleteGame,
   updateAdminRole,
-} from "./admin.js?v=root-routes-20260504";
+} from "./admin.js?v=admin-password-table-20260511";
 import { changeHomeChart, submitContact } from "./home.js?v=root-routes-20260504";
 import {
   addScoringAction,
@@ -24,7 +26,6 @@ import {
   discardDraft,
   pauseGame,
   renderRecordPreview,
-  resolveSwapSuggestion,
   resumeDraft,
   resumeGame,
   saveDraft,
@@ -39,8 +40,8 @@ import {
   swapSetupAcrossSides,
   swapSetupRoles,
   switchSetupTeams,
-} from "./record.js?v=record-choice-close-20260507";
-import { navigate, refreshCurrentPage, renderRoute, routeFromLocation } from "./router.js?v=record-choice-close-20260507";
+} from "./record.js?v=action-reactions-20260511";
+import { navigate, refreshCurrentPage, renderRoute, routeFromLocation } from "./router.js?v=pagination-rank-list-20260511";
 import {
   changeGlobalGamePage,
   changeProfileGamePage,
@@ -52,7 +53,7 @@ import {
   setGlobalStatsPanel,
   clearNetworkFocus,
   setNetworkMode,
-} from "./stats.js?v=game-detail-swap-card-20260507";
+} from "./stats.js?v=pagination-rank-list-20260511";
 import {
   closeLogin,
   logout,
@@ -62,7 +63,7 @@ import {
   submitCompetitiveToggle,
   submitLogin,
   submitPasswordChange,
-} from "./session.js?v=root-routes-20260504";
+} from "./session.js?v=account-card-layout-20260511";
 import { state } from "./state.js";
 import { flushTelemetry, initializeTelemetry, track } from "./telemetry.js";
 
@@ -75,6 +76,23 @@ let suppressNextActorClick = "";
 let suppressNextActorClickTimer = 0;
 let suppressNextSwapClick = "";
 let suppressNextSwapClickTimer = 0;
+
+function showActionReaction(actionName) {
+  const stage = $("#foosballTable");
+  if (!stage || stage.classList.contains("hidden")) return;
+  const emoji = actionIcon(actionName);
+  const reaction = document.createElement("span");
+  reaction.className = "action-reaction";
+  reaction.textContent = emoji;
+  reaction.style.left = "50%";
+  reaction.style.top = "50%";
+  reaction.style.setProperty("--reaction-x", `${Math.round((Math.random() - 0.5) * 70)}px`);
+  reaction.style.setProperty("--reaction-y", `${Math.round(-58 - Math.random() * 48)}px`);
+  reaction.style.setProperty("--reaction-scale", `${(1.12 + Math.random() * 0.28).toFixed(2)}`);
+  reaction.style.setProperty("--reaction-rotate", `${Math.round((Math.random() - 0.5) * 20)}deg`);
+  stage.appendChild(reaction);
+  reaction.addEventListener("animationend", () => reaction.remove(), { once: true });
+}
 
 function clearActorLongPress() {
   if (actorLongPress?.timerId) window.clearTimeout(actorLongPress.timerId);
@@ -117,7 +135,7 @@ function consumeSuppressedSwapClick(side) {
 
 function recordChoiceIsOpen() {
   const game = state.currentGame;
-  return Boolean(game && !game.locked && !game.paused && (game.selectedActor || game.pendingSwapPrompt));
+  return Boolean(game && !game.locked && !game.paused && game.selectedActor);
 }
 
 function clickIsInsideRecordChoice(event) {
@@ -167,7 +185,6 @@ function bindEvents() {
   document.addEventListener("pointerup", (event) => {
     const swapButton = event.target.closest("[data-table-swap]");
     if (!swapButton || swapButton.disabled) return;
-    if (recordChoiceIsOpen()) return;
     const side = swapButton.dataset.tableSwap;
     if (side !== "red" && side !== "blue") return;
     event.preventDefault();
@@ -202,12 +219,6 @@ function bindEvents() {
       return;
     }
 
-    if (recordChoiceIsOpen() && !clickIsInsideRecordChoice(event)) {
-      event.preventDefault();
-      clearSelectedActor();
-      return;
-    }
-
     const tableSwapButton = event.target.closest("[data-table-swap]");
     if (tableSwapButton) {
       const side = tableSwapButton.dataset.tableSwap;
@@ -219,6 +230,12 @@ function bindEvents() {
       return;
     }
 
+    if (recordChoiceIsOpen() && !clickIsInsideRecordChoice(event)) {
+      event.preventDefault();
+      clearSelectedActor();
+      return;
+    }
+
     const actorButton = event.target.closest("[data-actor]");
     if (actorButton && state.currentGame) {
       const actor = actorButton.dataset.actor;
@@ -226,19 +243,14 @@ function bindEvents() {
         event.preventDefault();
         return;
       }
-      scoreDefaultGoal(actor);
+      if (scoreDefaultGoal(actor)) showActionReaction("goal");
       return;
     }
 
     const actionButton = event.target.closest("[data-action]");
     if (actionButton) {
-      addScoringAction(actionButton.dataset.action);
-      return;
-    }
-
-    const swapSuggestionButton = event.target.closest("[data-swap-suggestion]");
-    if (swapSuggestionButton) {
-      resolveSwapSuggestion(swapSuggestionButton.dataset.swapSuggestion);
+      const actionName = actionButton.dataset.action;
+      if (addScoringAction(actionName)) showActionReaction(actionName);
       return;
     }
 
@@ -325,6 +337,11 @@ function bindEvents() {
     const adminDeletePlayerButton = event.target.closest("[data-admin-delete-player]");
     if (adminDeletePlayerButton) {
       deleteAdminPlayer(adminDeletePlayerButton);
+      return;
+    }
+
+    if (event.target.closest("[data-admin-generate-password]")) {
+      refreshGeneratedAdminPassword({ select: true });
       return;
     }
 

@@ -6,6 +6,27 @@ import { setBusy, toast } from "./ui.js";
 import { track } from "./telemetry.js";
 
 const ADMIN_PLAYERS_PAGE_SIZE = 10;
+const GENERATED_PASSWORD_LENGTH = 14;
+const GENERATED_PASSWORD_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%";
+
+function generatedPassword() {
+  const values = new Uint32Array(GENERATED_PASSWORD_LENGTH);
+  const cryptoApi = window.crypto || window.msCrypto;
+  if (cryptoApi?.getRandomValues) cryptoApi.getRandomValues(values);
+  else values.forEach((_, index) => { values[index] = Math.floor(Math.random() * GENERATED_PASSWORD_CHARS.length); });
+  return Array.from(values, (value) => GENERATED_PASSWORD_CHARS[value % GENERATED_PASSWORD_CHARS.length]).join("");
+}
+
+export function refreshGeneratedAdminPassword({ select = false } = {}) {
+  const input = $("#adminPlayerPassword");
+  if (!input) return "";
+  input.value = generatedPassword();
+  if (select) {
+    input.focus();
+    input.select();
+  }
+  return input.value;
+}
 
 function renderSeasonList(seasons = []) {
   const container = $("#adminSeasonList");
@@ -42,8 +63,8 @@ function renderPlayerRows(players = []) {
     const isSelf = Number(player.id) === Number(state.me?.id);
     return `
       <tr>
-        <td data-label="Player"><strong>${escapeHtml(player.username)}</strong><small>#${escapeHtml(player.id)}</small></td>
-        <td data-label="Mode">${player.is_competitive ? "Competitive" : "Casual"}</td>
+        <td data-label="Player"><span class="admin-player-cell"><strong>${escapeHtml(player.username)}</strong><small>#${escapeHtml(player.id)}</small></span></td>
+        <td data-label="Mode"><span class="admin-mode-pill ${player.is_competitive ? "competitive" : "casual"}">${player.is_competitive ? "Competitive" : "Casual"}</span></td>
         <td data-label="Role">
           <label class="compact-check">
             <input type="checkbox" data-admin-role-player="${escapeHtml(player.id)}" ${player.is_admin ? "checked" : ""} ${isSelf ? "disabled" : ""} />
@@ -102,6 +123,7 @@ export function renderAdminDashboard() {
   setAdminPanel(state.adminPanel || "players");
   renderSeasonList(state.adminDashboard?.seasons || []);
   renderPlayerRows(state.adminDashboard?.players || []);
+  if (!$("#adminPlayerPassword")?.value) refreshGeneratedAdminPassword();
 }
 
 export async function loadAdminDashboard({ force = false } = {}) {
@@ -141,7 +163,7 @@ export async function submitAdminPlayer(event) {
   try {
     const payload = {
       username: $("#adminPlayerUsername")?.value.trim(),
-      password: $("#adminPlayerPassword")?.value || "",
+      password: $("#adminPlayerPassword")?.value || refreshGeneratedAdminPassword(),
       is_competitive: Boolean($("#adminPlayerCompetitive")?.checked),
       is_admin: Boolean($("#adminPlayerAdmin")?.checked),
     };
@@ -149,6 +171,7 @@ export async function submitAdminPlayer(event) {
     state.adminPlayersPage = 1;
     mergeBootstrap(result);
     form.reset();
+    refreshGeneratedAdminPassword();
     showMessage("#adminMessage", result.message || "Player created.", "success");
     toast("Player created.", "success");
     track("admin.player_create", { player_id: result.player_id || null }, { flushNow: true });

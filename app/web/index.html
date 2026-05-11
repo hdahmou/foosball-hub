@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="night">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700;900&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/assets/styles.css?v=game-detail-swap-card-20260507" />
+    <link rel="stylesheet" href="/assets/styles.css?v=landscape-player-size-20260511" />
     <script>
       window.MathJax = {
         tex: { inlineMath: [["\\(", "\\)"]], displayMath: [["\\[", "\\]"]] },
@@ -19,7 +19,7 @@
     <script src="https://cdn.jsdelivr.net/npm/jdenticon@3.3.0/dist/jdenticon.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js" defer></script>
     <script id="MathJax-script" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js" defer></script>
-    <script src="/assets/app.js?v=record-choice-close-20260507" type="module"></script>
+    <script src="/assets/app.js?v=no-swap-reaction-20260511" type="module"></script>
   </head>
   <body>
     <a class="skip-link" href="#mainContent">Skip to content</a>
@@ -217,8 +217,8 @@
                   <span class="center-stripe"></span>
                   <span class="center-circle"></span>
                 </div>
-                <div class="table-rail-label blue-side-label">Blue players</div>
-                <div class="table-rail-label red-side-label">Red players</div>
+                <div class="table-rail-label blue-side-label">Blue side</div>
+                <div class="table-rail-label red-side-label">Red side</div>
                 <div class="table-rods" aria-hidden="true">
                   <span class="rod red rod-r1"><i class="foosman" style="--p:50%"></i></span>
                   <span class="rod red rod-r2"><i class="foosman" style="--p:38%"></i><i class="foosman" style="--p:62%"></i></span>
@@ -229,6 +229,7 @@
                   <span class="rod blue rod-b2"><i class="foosman" style="--p:38%"></i><i class="foosman" style="--p:62%"></i></span>
                   <span class="rod blue rod-b1"><i class="foosman" style="--p:50%"></i></span>
                 </div>
+                <span class="table-ball" aria-hidden="true">⚽</span>
                 <div id="tablePlayers" class="table-players"></div>
                 <button id="swapBlueButton" class="table-swap-button blue" type="button" data-table-swap="blue" aria-label="Swap blue roles">
                   <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -262,7 +263,6 @@
                   </div>
                   <div id="actionDeck" class="action-deck"></div>
                 </div>
-                <div id="selectPlayerHint" class="select-player-hint">Ready for the next scorer.</div>
                 <div class="recorder-actions sticky-actions">
                   <button id="undoButton" class="ghost-button" type="button">Undo</button>
                   <button id="cancelGameButton" class="danger-button" type="button">Cancel</button>
@@ -280,9 +280,7 @@
         <section id="statsPage" class="page-view hidden">
           <section class="stats-header">
             <div>
-              <p class="eyebrow">Signed-in players</p>
-              <h1>Stats room</h1>
-              <p>Start with the league view, then drill into a player when you need the details.</p>
+              <h1>League Dashboard</h1>
             </div>
             <div class="season-picker stats-season-picker">
               <label for="statsSeasonSelect">Season</label>
@@ -359,7 +357,7 @@
 
                 <article class="card wide-card global-panel hidden" data-global-panel="contributions">
                   <div class="card-heading"><div><p class="eyebrow">Contributions</p><h3>Form and role usage</h3></div></div>
-                  <div class="table-wrap"><table class="responsive-table sortable-table"><thead><tr><th><button type="button" data-contribution-sort="player" title="Player name.">Player</button></th><th><button type="button" data-contribution-sort="games" title="Games played in the selected season.">Games</button></th><th><button type="button" data-contribution-sort="win_rate" title="Share of games won. Hidden for casual players.">Win rate</button></th><th><button type="button" data-contribution-sort="point_swing" title="Team points for minus against. Hidden for casual players.">Team +/-</button></th><th><button type="button" data-contribution-sort="role_usage" title="Average elapsed time spent in attack versus defense.">Role usage</button></th><th><button type="button" data-contribution-sort="streak" title="Current win or loss run. Hidden for casual players.">Streak</button></th></tr></thead><tbody id="contributionBody"></tbody></table></div>
+                  <div class="table-wrap"><table class="responsive-table sortable-table contribution-table"><thead><tr><th><button type="button" data-contribution-sort="player" title="Player name.">Player</button></th><th><button type="button" data-contribution-sort="games" title="Games played in the selected season.">Games</button></th><th><button type="button" data-contribution-sort="win_rate" title="Share of games won. Hidden for casual players.">Win rate</button></th><th><button type="button" data-contribution-sort="point_swing" title="Team points for minus against. Hidden for casual players.">Team +/-</button></th><th><button type="button" data-contribution-sort="role_usage" title="Average elapsed time spent in attack versus defense.">Role usage</button></th><th><button type="button" data-contribution-sort="streak" title="Current win or loss run. Hidden for casual players.">Streak</button></th></tr></thead><tbody id="contributionBody"></tbody></table></div>
                 </article>
 
                 <article class="card wide-card global-panel hidden" data-global-panel="games">
@@ -490,7 +488,13 @@
                   <div class="card-heading"><div><p class="eyebrow">New account</p><h3>Add player</h3></div></div>
                   <form id="adminCreatePlayerForm" class="admin-form">
                     <label>Username<input id="adminPlayerUsername" maxlength="255" autocomplete="off" required /></label>
-                    <label>Initial password<input id="adminPlayerPassword" type="password" minlength="6" autocomplete="new-password" required /></label>
+                    <label>Initial password
+                      <span class="generated-password-field">
+                        <input id="adminPlayerPassword" type="text" minlength="12" autocomplete="off" readonly required />
+                        <button type="button" class="ghost-button small" data-admin-generate-password>Regenerate</button>
+                      </span>
+                      <small class="field-hint">Generated automatically. Share it once with the player.</small>
+                    </label>
                     <label class="switch-row compact"><input id="adminPlayerCompetitive" type="checkbox" /><span><strong>Competitive</strong><small>Show in rankings.</small></span></label>
                     <label class="switch-row compact"><input id="adminPlayerAdmin" type="checkbox" /><span><strong>Admin</strong><small>Can open this page.</small></span></label>
                     <button id="adminCreatePlayerButton" class="primary-button full-width" type="submit">Create player</button>
@@ -499,7 +503,7 @@
 
                 <article class="card admin-card admin-card-main">
                   <div class="card-heading"><div><p class="eyebrow">Existing accounts</p><h3>Players</h3></div><span class="subtle">Reset passwords, delete players, or grant admin access.</span></div>
-                  <div class="table-wrap"><table class="responsive-table"><thead><tr><th>Player</th><th>Mode</th><th>Role</th><th>Actions</th></tr></thead><tbody id="adminPlayersBody"></tbody></table></div>
+                  <div class="table-wrap"><table class="responsive-table admin-player-table"><thead><tr><th>Player</th><th>Mode</th><th>Role</th><th>Actions</th></tr></thead><tbody id="adminPlayersBody"></tbody></table></div>
                   <div class="pagination-row admin-pagination-row">
                     <button type="button" class="ghost-button small" data-admin-players-page="prev">Previous</button>
                     <span id="adminPlayersPageLabel" class="subtle">Page 1 of 1</span>
@@ -760,16 +764,13 @@
         <button id="closeSetupPlayerModalButton" class="modal-close" type="button" data-setup-picker-close aria-label="Close player picker">×</button>
         <p class="eyebrow">Set the table</p>
         <h2 id="setupPlayerPickerTitle">Choose player</h2>
-        <p id="setupPlayerPickerCopy" class="modal-copy">Players are sorted by current-season games. Choosing someone already on the table swaps the two slots.</p>
         <div id="setupPlayerPickerContent" class="setup-roster-list setup-roster-list-modal"></div>
       </div>
     </div>
 
-    <div id="gameDetailModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="gameDetailTitle">
+    <div id="gameDetailModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Game details">
       <div class="modal-card detail-modal-card">
         <button id="closeGameDetailButton" class="modal-close" type="button" aria-label="Close game details">×</button>
-        <p class="eyebrow">Game details</p>
-        <h2 id="gameDetailTitle">Match details</h2>
         <div id="gameDetailContent" class="game-detail-content"></div>
       </div>
     </div>

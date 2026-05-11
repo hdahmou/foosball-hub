@@ -1,0 +1,13 @@
+{
+  "name": "foosball-hub-web",
+  "private": true,
+  "scripts": {
+    "build:css": "tailwindcss -i ./app/web/assets/styles.input.css -o ./app/web/assets/styles.css --minify",
+    "watch:css": "tailwindcss -i ./app/web/assets/styles.input.css -o ./app/web/assets/styles.css --watch"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.3.0",
+    "daisyui": "^5.5.19",
+    "tailwindcss": "^4.3.0"
+  }
+}

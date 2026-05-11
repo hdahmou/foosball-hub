@@ -1,6 +1,7 @@
 import { request, statsSeasonQuery } from "./api.js";
 import { $, $$, escapeHtml, hideMessage, openModal, closeModal, showMessage, setText } from "./dom.js";
 import { avatarSvg, refreshAvatars } from "./avatars.js";
+import { actionIcon } from "./action-icons.js?v=shared-action-icons-20260510";
 import { ACTION_LABELS, IMPACTS, state } from "./state.js";
 import { asNumber, eloLeague, formatDate, formatDuration, formatRelativeSeconds, percentage, playerId, playerName, seasonLabel, signedNumber } from "./utils.js";
 import { renderPartnershipNetworkChart, renderProfileChart, resizeCharts } from "./charts.js?v=root-routes-20260504";
@@ -246,29 +247,29 @@ function renderLeaderboard(players) {
     return;
   }
 
-  const eloValues = players.map((player) => Math.round(asNumber(player.elo_score, 1000)));
-  const leaderElo = Math.max(...eloValues, 1000);
-  body.innerHTML = players.map((player, index) => {
+  const remainingPlayers = players.slice(3);
+  body.innerHTML = remainingPlayers.map((player, index) => {
     const elo = roundedElo(player.elo_score) ?? 1000;
-    const gap = index === 0 ? "leader" : `${Math.round(leaderElo - elo)} behind`;
     const streak = formatStreak(leaderboardStreakFor(player));
+    const rank = index + 4;
     return `
       <button class="leaderboard-row leaderboard-ranking-row" type="button" data-player-profile="${escapeHtml(playerId(player))}" aria-label="Open stats for ${escapeHtml(playerName(player))}">
         <span class="leaderboard-rank-group">
-          <span class="rank-pill">#${index + 1}</span>
+          <span class="rank-pill">#${rank}</span>
           ${avatarSvg(playerName(player), "avatar leaderboard-avatar")}
         </span>
         <span class="leaderboard-main">
           <span class="leaderboard-title-line">
             <strong>${escapeHtml(playerName(player))}</strong>
-            ${leagueBadge(elo, "league-badge-small")}
           </span>
           <span class="leaderboard-meta">
             <span>${escapeHtml(streak)} streak</span>
-            <span>${escapeHtml(gap)}</span>
           </span>
         </span>
-        <span class="leaderboard-elo"><strong>${elo}</strong><span>ELO</span></span>
+        <span class="leaderboard-elo">
+          ${leagueBadge(elo, "league-badge-small")}
+          <strong>${elo} ELO</strong>
+        </span>
       </button>
     `;
   }).join("");
@@ -602,11 +603,6 @@ function roleLabel(role) {
   return "—";
 }
 
-function bestRoleLabel(metric) {
-  if (!metric?.role) return "—";
-  return `${metric.wins}–${metric.losses} · ${percentage(metric.win_rate)} win rate when mostly ${metric.role}`;
-}
-
 function rolePerformanceMarkup(performance, totalGames = 0) {
   if (!totalGames) {
     return `
@@ -627,7 +623,6 @@ function rolePerformanceMarkup(performance, totalGames = 0) {
       <span class="role-panel-kicker">Role performance</span>
       <div class="role-panel-head">
         <strong>${escapeHtml(roleLabel(bestRole?.role))}</strong>
-        <small>${escapeHtml(bestRoleLabel(bestRole))}</small>
       </div>
       <div class="role-performance-list">
         ${rows.length ? rows.map((row) => `
@@ -857,16 +852,6 @@ export function closeGameDetail() {
   closeModal($("#gameDetailModal"));
 }
 
-function actionIcon(actionType) {
-  if (actionType === "swap_players") return "↔";
-  if (actionType === "gamelle_lob") return "💫";
-  if (actionType === "lob_goal") return "🛫";
-  if (actionType === "lob_gamelle") return "🧨";
-  if (actionType === "gamelle") return "💥";
-  if (actionType === "suicide_goal") return "🤡";
-  return "⚽";
-}
-
 function normalizeTimeline(detail) {
   const raw = detail.timeline?.timeline || detail.timeline || [];
   const hiddenTypes = new Set(["start", "end", "game_start", "game_end"]);
@@ -984,16 +969,12 @@ function renderGameDetail(detail) {
 
   content.innerHTML = `
     <div class="detail-score">
-      <div class="detail-team red"><span class="side-swatch" aria-label="Red side"></span><strong>${escapeHtml(teamNames(redTeam))}</strong></div>
+      <div class="detail-team red"><strong>${escapeHtml(teamNames(redTeam))}</strong></div>
       <div class="detail-scoreline">${escapeHtml(redScore)}–${escapeHtml(blueScore)}</div>
-      <div class="detail-team blue"><span class="side-swatch" aria-label="Blue side"></span><strong>${escapeHtml(teamNames(blueTeam))}</strong></div>
+      <div class="detail-team blue"><strong>${escapeHtml(teamNames(blueTeam))}</strong></div>
     </div>
     <div class="subtle detail-meta-line">${escapeHtml(gameIdLabel)} · ${escapeHtml(formatDate(startTime))} · ${escapeHtml(summary.game_type || detail.game_type || "game")} · ${escapeHtml(formatDuration(duration))}</div>
     <section class="play-by-play-section">
-      <div class="match-flow-heading compact">
-        <div><p class="eyebrow">Play-by-play</p><h3>Actions and table positions</h3></div>
-        <span class="subtle">${escapeHtml(events.length)} action${events.length === 1 ? "" : "s"}</span>
-      </div>
       ${playByPlayMarkup(events)}
     </section>
   `;
