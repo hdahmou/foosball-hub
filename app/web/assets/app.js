@@ -1,3 +1,3 @@
-import { init } from "./js/main.js?v=portrait-landscape-fullscreen-20260511";
+import { init } from "./js/main.js";
 
 document.addEventListener("DOMContentLoaded", init);

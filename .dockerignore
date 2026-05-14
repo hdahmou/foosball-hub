@@ -4,5 +4,7 @@
 __pycache__
 *.pyc
 .pytest_cache
+app/web/dist
+node_modules
 runtime/postgres
 *.zip

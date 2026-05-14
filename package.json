@@ -2,12 +2,16 @@
   "name": "foosball-hub-web",
   "private": true,
   "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "npm run build:css && vite build",
+    "preview": "vite preview --host 0.0.0.0",
     "build:css": "tailwindcss -i ./app/web/assets/styles.input.css -o ./app/web/assets/styles.css --minify",
     "watch:css": "tailwindcss -i ./app/web/assets/styles.input.css -o ./app/web/assets/styles.css --watch"
   },
   "devDependencies": {
     "@tailwindcss/cli": "^4.3.0",
     "daisyui": "^5.5.19",
-    "tailwindcss": "^4.3.0"
+    "tailwindcss": "^4.3.0",
+    "vite": "^8.0.13"
   }
 }

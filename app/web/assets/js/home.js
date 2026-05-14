@@ -1,7 +1,7 @@
 import { $, $$, escapeHtml, hideMessage, setText, showMessage } from "./dom.js";
 import { applySessionPayload, renderSession } from "./session.js";
 import { asNumber, formatDuration, percentage, plural } from "./utils.js";
-import { renderHourlyDistributionChart, renderWinnerChart } from "./charts.js?v=root-routes-20260504";
+import { renderHourlyDistributionChart, renderWinnerChart } from "./charts.js";
 
 import { request } from "./api.js";
 import { state } from "./state.js";

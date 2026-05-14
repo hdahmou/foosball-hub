@@ -1,3 +1,14 @@
+FROM node:24-slim AS web-build
+
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+RUN npm ci
+
+COPY vite.config.mjs ./
+COPY app/web ./app/web
+RUN npm run build
+
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -18,6 +29,7 @@ COPY pyproject.toml uv.lock .python-version ./
 RUN uv sync --frozen --no-dev --no-install-project
 
 COPY . .
+COPY --from=web-build /app/app/web/dist ./app/web/dist
 RUN uv sync --frozen --no-dev --no-install-project
 RUN chmod +x /app/docker/entrypoint.sh
 

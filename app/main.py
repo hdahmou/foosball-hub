@@ -23,7 +23,10 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 settings = get_settings()
 WEB_DIR = Path(__file__).resolve().parent / "web"
-ASSETS_DIR = WEB_DIR / "assets"
+WEB_DIST_DIR = WEB_DIR / "dist"
+WEB_SERVE_DIR = WEB_DIST_DIR if (WEB_DIST_DIR / "index.html").exists() else WEB_DIR
+ASSETS_DIR = WEB_SERVE_DIR / "assets"
+WEB_INDEX_FILE = WEB_SERVE_DIR / "index.html"
 
 
 @asynccontextmanager
@@ -101,4 +104,4 @@ def redoc_ui(_: None = Depends(docs_admin_required)):
 @app.get("/terms", include_in_schema=False)
 @app.get("/elo", include_in_schema=False)
 def web_app():
-    return FileResponse(WEB_DIR / "index.html")
+    return FileResponse(WEB_INDEX_FILE)

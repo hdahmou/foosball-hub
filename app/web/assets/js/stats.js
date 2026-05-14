@@ -1,10 +1,10 @@
 import { request, statsSeasonQuery } from "./api.js";
 import { $, $$, escapeHtml, hideMessage, openModal, closeModal, showMessage, setText } from "./dom.js";
 import { avatarSvg, refreshAvatars } from "./avatars.js";
-import { actionIcon } from "./action-icons.js?v=shared-action-icons-20260510";
+import { actionIcon } from "./action-icons.js";
 import { ACTION_LABELS, IMPACTS, state } from "./state.js";
-import { asNumber, eloLeague, formatDate, formatDuration, formatRelativeSeconds, percentage, playerId, playerName, seasonLabel, signedNumber } from "./utils.js";
-import { renderPartnershipNetworkChart, renderProfileChart, resizeCharts } from "./charts.js?v=root-routes-20260504";
+import { asNumber, eloLeague, formatDate, formatDuration, formatRelativeSeconds, formatScorePair, percentage, playerId, playerName, seasonLabel, signedNumber } from "./utils.js";
+import { renderPartnershipNetworkChart, renderProfileChart, resizeCharts } from "./charts.js";
 import { track } from "./telemetry.js";
 
 export function statsSeasonQueryString() {
@@ -501,7 +501,7 @@ function renderNamedRecent(games = []) {
   container.innerHTML = pageGames.length ? pageGames.map((game) => `
     <div class="recent-row">
       <div>
-        <strong>${escapeHtml(game.red_score)}–${escapeHtml(game.blue_score)}</strong>
+        <strong>${escapeHtml(formatScorePair(game.red_score, game.blue_score))}</strong>
         <span>${escapeHtml(teamNames(game.red_team))} vs ${escapeHtml(teamNames(game.blue_team))}</span>
         <span>${escapeHtml(formatDate(game.date))} · ${escapeHtml(game.game_type)} · ${escapeHtml(formatDuration(game.duration_seconds))}</span>
       </div>
@@ -707,7 +707,7 @@ function renderProfileGames(profile) {
   list.innerHTML = pageGames.length ? pageGames.map((game) => `
     <article class="profile-game-row ${escapeHtml(playerGameResultClass(game))}">
       <div class="profile-game-score">
-        <strong>${escapeHtml(game.player_score)}–${escapeHtml(game.opponent_score)}</strong>
+        <strong>${escapeHtml(formatScorePair(game.player_score, game.opponent_score))}</strong>
         <span>${escapeHtml((game.result || "").toUpperCase())}</span>
       </div>
       <div class="profile-game-main">
@@ -867,8 +867,8 @@ function positionSnapshotMarkup(item) {
   if (!item?.positions) return "";
   return `
     <div class="action-position-snapshot" aria-label="Positions after this action">
-      <span class="snapshot-team red-event-list"><span class="side-swatch" aria-hidden="true"></span><b>A</b> ${escapeHtml(snapshotName(item.positions, "red", "attack"))}<b>D</b> ${escapeHtml(snapshotName(item.positions, "red", "defense"))}</span>
-      <span class="snapshot-team blue-event-list"><span class="side-swatch" aria-hidden="true"></span><b>A</b> ${escapeHtml(snapshotName(item.positions, "blue", "attack"))}<b>D</b> ${escapeHtml(snapshotName(item.positions, "blue", "defense"))}</span>
+      <span class="snapshot-team"><b>A</b> ${escapeHtml(snapshotName(item.positions, "red", "attack"))}<b>D</b> ${escapeHtml(snapshotName(item.positions, "red", "defense"))}</span>
+      <span class="snapshot-team"><b>A</b> ${escapeHtml(snapshotName(item.positions, "blue", "attack"))}<b>D</b> ${escapeHtml(snapshotName(item.positions, "blue", "defense"))}</span>
     </div>
   `;
 }
@@ -908,7 +908,7 @@ function timelineWithScores(timeline) {
       sequence: index + 1,
       red_score_after: red,
       blue_score_after: blue,
-      score_after: `${red}–${blue}`,
+      score_after: formatScorePair(red, blue),
       is_scoring: item.action_type !== "swap_players",
     };
   });
@@ -970,7 +970,7 @@ function renderGameDetail(detail) {
   content.innerHTML = `
     <div class="detail-score">
       <div class="detail-team red"><strong>${escapeHtml(teamNames(redTeam))}</strong></div>
-      <div class="detail-scoreline">${escapeHtml(redScore)}–${escapeHtml(blueScore)}</div>
+      <div class="detail-scoreline">${escapeHtml(formatScorePair(redScore, blueScore))}</div>
       <div class="detail-team blue"><strong>${escapeHtml(teamNames(blueTeam))}</strong></div>
     </div>
     <div class="subtle detail-meta-line">${escapeHtml(gameIdLabel)} · ${escapeHtml(formatDate(startTime))} · ${escapeHtml(summary.game_type || detail.game_type || "game")} · ${escapeHtml(formatDuration(duration))}</div>

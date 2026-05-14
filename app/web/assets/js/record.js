@@ -2,7 +2,7 @@ import { request } from "./api.js";
 import { $, $$, closeModal, escapeHtml, hideMessage, openModal, setText, showMessage } from "./dom.js";
 import { applySessionPayload, renderSession } from "./session.js";
 import { avatarSvg, refreshAvatars } from "./avatars.js";
-import { actionIcon } from "./action-icons.js?v=shared-action-icons-20260510";
+import { actionIcon } from "./action-icons.js";
 import { ACTION_LABELS, ACTIONS, IMPACTS, SELECT_IDS, STORAGE, STRICT_GAME_TYPE, STRICT_TARGET, state } from "./state.js";
 import { asNumber, formatClock, getPlayer, playerId, playerName } from "./utils.js";
 import { setBusy, toast } from "./ui.js";
@@ -311,6 +311,22 @@ function buildInitialPlayers(ids) {
   };
 }
 
+function setupAutoSwapSettings() {
+  return {
+    red: Boolean($("#redAutoSwapToggle")?.checked),
+    blue: Boolean($("#blueAutoSwapToggle")?.checked),
+  };
+}
+
+function autoSwapSettings(game = state.currentGame) {
+  if (!game) return { red: false, blue: false };
+  game.autoSwapAfterPoint = {
+    red: Boolean(game.autoSwapAfterPoint?.red),
+    blue: Boolean(game.autoSwapAfterPoint?.blue),
+  };
+  return game.autoSwapAfterPoint;
+}
+
 function clonePlayers(players) {
   return {
     red: { attack: { ...players.red.attack }, defense: { ...players.red.defense } },
@@ -391,6 +407,12 @@ function scoringActionsCount(game) {
   return (game?.actions || []).filter((action) => action.name !== "swap_players").length;
 }
 
+function actionsForSave(game) {
+  const actions = [...(game?.actions || [])];
+  while (actions[actions.length - 1]?.name === "swap_players") actions.pop();
+  return actions;
+}
+
 function actionCountLabel(game) {
   const actions = game?.actions || [];
   const total = actions.length;
@@ -416,6 +438,19 @@ function roleBadgeMarkup(position) {
   return `
     <span class="table-role-badge ${isAttack ? "attack" : "defense"}" aria-hidden="true">
       <svg viewBox="0 0 24 24" focusable="false">${paths}</svg>
+    </span>
+  `;
+}
+
+function swapIconMarkup() {
+  return `
+    <span class="swap-toggle-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" focusable="false">
+        <path d="M7 7h10l-3-3"></path>
+        <path d="m17 7-3 3"></path>
+        <path d="M17 17H7l3 3"></path>
+        <path d="m7 17 3-3"></path>
+      </svg>
     </span>
   `;
 }
@@ -476,6 +511,11 @@ export function renderRecordPreview() {
     popover.className = "table-action-popover hidden";
     popover.innerHTML = "";
   }
+  const swapPopover = $("#swapSettingsPopover");
+  if (swapPopover) {
+    swapPopover.className = "swap-settings-popover hidden";
+    swapPopover.innerHTML = "";
+  }
   renderTablePlayers(null);
 }
 
@@ -492,6 +532,7 @@ export function renderLiveGame() {
     renderRecordPreview();
     return;
   }
+  const autoSwap = autoSwapSettings(game);
 
   setText("#liveGameType", game.locked ? "Complete" : game.paused ? "Paused" : game.gameType === STRICT_GAME_TYPE ? "Strict" : "Free");
   setText("#liveClock", formatClock(currentElapsed()));
@@ -508,6 +549,8 @@ export function renderLiveGame() {
   $("#saveGameButton").disabled = !gameCanBeSaved(game);
   $("#swapRedButton").disabled = locked || paused;
   $("#swapBlueButton").disabled = locked || paused;
+  renderSwapButtonState("red", autoSwap.red, locked || paused);
+  renderSwapButtonState("blue", autoSwap.blue, locked || paused);
   const clockButton = $("#pauseGameButton");
   clockButton?.classList.toggle("hidden", locked);
   clockButton?.classList.toggle("paused", paused);
@@ -528,8 +571,21 @@ export function renderLiveGame() {
 
   renderTablePlayers(game);
   renderTableActionPopover(game);
+  renderSwapSettingsPopover(game);
   renderActionList(game);
   saveDraft();
+}
+
+function renderSwapButtonState(side, enabled, disabled) {
+  const button = side === "red" ? $("#swapRedButton") : $("#swapBlueButton");
+  if (!button) return;
+  const sideLabel = side === "red" ? "Red" : "Blue";
+  button.classList.toggle("auto-enabled", enabled);
+  button.setAttribute("aria-pressed", String(enabled));
+  button.setAttribute("aria-label", `Swap ${sideLabel.toLowerCase()} roles. Auto-switch after point ${enabled ? "on" : "off"}.`);
+  button.title = disabled
+    ? `${sideLabel} roles`
+    : `${sideLabel} roles · auto-switch ${enabled ? "on" : "off"}`;
 }
 
 function actionTone(action) {
@@ -613,9 +669,44 @@ function renderTableActionPopover(game) {
   refreshAvatars(popover);
 }
 
+function renderSwapSettingsPopover(game) {
+  const popover = $("#swapSettingsPopover");
+  if (!popover) return;
+  const side = game?.pendingSwapPrompt;
+  if (side !== "red" && side !== "blue") {
+    popover.className = "swap-settings-popover hidden";
+    popover.innerHTML = "";
+    return;
+  }
+
+  const sideLabel = side === "red" ? "Red" : "Blue";
+  const enabled = autoSwapSettings(game)[side];
+  popover.className = `swap-settings-popover ${side}`;
+  popover.innerHTML = `
+    <div class="popover-heading">
+      <div>
+        <span>${escapeHtml(`${sideLabel} roles`)}</span>
+        <strong>Auto-switch</strong>
+      </div>
+      <button id="closeSwapSettingsPopover" class="ghost-button small" type="button" aria-label="Close auto-switch settings">×</button>
+    </div>
+    <label class="switch-row compact swap-toggle-row auto-switch-live">
+      <input type="checkbox" data-live-auto-swap="${escapeHtml(side)}" ${enabled ? "checked" : ""} />
+      ${swapIconMarkup()}
+      <span class="swap-toggle-copy">
+        <strong>After ${escapeHtml(sideLabel)} scores</strong>
+        <small>${enabled ? "On" : "Off"}</small>
+      </span>
+      <span class="swap-toggle-state" aria-hidden="true"></span>
+    </label>
+  `;
+}
+
 function describeAction(action) {
   const time = formatClock(action.offset_time);
-  if (action.name === "swap_players") return `${time} · ${action.side} swapped roles`;
+  if (action.name === "swap_players") {
+    return `${time} · ${action.side} swapped roles`;
+  }
   return `${time} · ${action.player_name || playerName(action.player_id)} (${action.position}) · ${ACTION_LABELS[action.name]}`;
 }
 
@@ -711,6 +802,7 @@ function addScoringActionForActor(actorKey, actionName, source) {
     offset_seconds: action.offset_time,
     source,
   });
+  appendAutoSwapActions(game, delta, action.offset_time);
   if (navigator.vibrate) navigator.vibrate(18);
 
   renderLiveGame();
@@ -726,6 +818,12 @@ function appendSwapAction(game, side, offset, source = "manual") {
   track("record.swap", { side, offset_seconds: offset, source });
   swapTeam(game.players, side);
   hideMessage("#recorderMessage");
+}
+
+function appendAutoSwapActions(game, delta, offset) {
+  const settings = autoSwapSettings(game);
+  if (delta.red > 0 && settings.red) appendSwapAction(game, "red", offset, "auto_after_point");
+  if (delta.blue > 0 && settings.blue) appendSwapAction(game, "blue", offset, "auto_after_point");
 }
 
 export function addSwapAction(side) {
@@ -753,6 +851,7 @@ export function startGame() {
       initialPlayers: clonePlayers(initialPlayers),
       players: clonePlayers(initialPlayers),
       scores: { red: 0, blue: 0 },
+      autoSwapAfterPoint: setupAutoSwapSettings(),
       selectedActor: null,
       actions: [],
       locked: false,
@@ -767,6 +866,35 @@ export function startGame() {
     track("ui.error", { context: "record.start" });
     showMessage("#recorderMessage", error.message, "error");
   }
+}
+
+export function openSwapSettings(side) {
+  const game = state.currentGame;
+  if (side !== "red" && side !== "blue") return;
+  if (!game || game.locked || game.paused) return;
+  autoSwapSettings(game);
+  game.selectedActor = null;
+  game.pendingSwapPrompt = side;
+  track("record.auto_swap_settings_open", { side });
+  renderLiveGame();
+}
+
+export function closeSwapSettings() {
+  const game = state.currentGame;
+  if (!game) return;
+  game.pendingSwapPrompt = null;
+  renderLiveGame();
+}
+
+export function toggleAutoSwapAfterPoint(side, enabled) {
+  const game = state.currentGame;
+  if ((side !== "red" && side !== "blue") || !game) return;
+  const settings = autoSwapSettings(game);
+  settings[side] = Boolean(enabled);
+  game.pendingSwapPrompt = side;
+  track("record.auto_swap_toggle", { side, enabled: settings[side] });
+  saveDraft();
+  renderLiveGame();
 }
 
 export function pauseGame() {
@@ -803,6 +931,31 @@ export function cancelGame() {
   hideMessage("#recorderMessage");
   checkDraft();
   renderLiveGame();
+}
+
+export function openCancelGameConfirmation() {
+  const game = state.currentGame;
+  if (!game) return;
+  const actionTotal = game.actions?.length || 0;
+  const summary = actionTotal
+    ? `This will discard the current game, ${actionTotal} unsaved action${actionTotal === 1 ? "" : "s"}, and the saved draft.`
+    : "This will discard the current game and its saved draft.";
+  setText("#cancelGameSummary", summary);
+  openModal($("#cancelGameModal"));
+}
+
+export function closeCancelGameConfirmation() {
+  closeModal($("#cancelGameModal"));
+}
+
+export function confirmCancelGame() {
+  if (!state.currentGame) {
+    closeCancelGameConfirmation();
+    return false;
+  }
+  closeCancelGameConfirmation();
+  cancelGame();
+  return true;
 }
 
 export function undoAction() {
@@ -847,6 +1000,7 @@ export function resumeDraft() {
     state.currentGame.startedMs = draft.paused || draft.locked ? null : Date.now();
     state.currentGame.elapsedBase = draft.locked || draft.paused ? asNumber(draft.durationSeconds, draft.elapsedBase) : asNumber(draft.elapsedBase, draft.durationSeconds);
     state.currentGame.durationSeconds = asNumber(draft.durationSeconds, state.currentGame.elapsedBase);
+    autoSwapSettings(state.currentGame);
     state.currentGame.selectedActor = null;
     state.currentGame.pendingSwapPrompt = null;
     track("record.draft_resume", { actions: state.currentGame.actions?.length || 0 });
@@ -881,6 +1035,7 @@ export async function saveGame() {
     showMessage("#recorderMessage", "Add at least one scoring action before saving.", "error");
     return;
   }
+  const actions = actionsForSave(game);
 
   const payload = {
     started_at: game.startedAt,
@@ -896,7 +1051,7 @@ export async function saveGame() {
         defense: playerId(game.initialPlayers.blue.defense),
       },
     },
-    actions: game.actions.map((action) => ({
+    actions: actions.map((action) => ({
       type: action.name,
       side: action.side,
       position: action.name === "swap_players" ? null : action.position,

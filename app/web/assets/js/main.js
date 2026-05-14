@@ -1,6 +1,6 @@
 import { $, $$ } from "./dom.js";
-import { actionIcon } from "./action-icons.js?v=shared-action-icons-20260510";
-import { replayCharts, resizeCharts } from "./charts.js?v=root-routes-20260504";
+import { actionIcon } from "./action-icons.js";
+import { replayCharts, resizeCharts } from "./charts.js";
 import { refreshAvatars } from "./avatars.js";
 import { afterNextPaint, refreshFocusableState } from "./ui.js";
 import {
@@ -13,17 +13,21 @@ import {
   submitAdminSeason,
   submitDeleteGame,
   updateAdminRole,
-} from "./admin.js?v=admin-password-table-20260511";
-import { changeHomeChart, submitContact } from "./home.js?v=root-routes-20260504";
+} from "./admin.js";
+import { changeHomeChart, submitContact } from "./home.js";
 import {
   addScoringAction,
   addSwapAction,
   assignSetupPlayer,
   balanceTeams,
-  cancelGame,
   clearSelectedActor,
+  closeCancelGameConfirmation,
   closeSetupPlayerPicker,
+  confirmCancelGame,
   discardDraft,
+  openCancelGameConfirmation,
+  closeSwapSettings,
+  openSwapSettings,
   pauseGame,
   renderRecordPreview,
   resumeDraft,
@@ -40,8 +44,9 @@ import {
   swapSetupAcrossSides,
   swapSetupRoles,
   switchSetupTeams,
-} from "./record.js?v=action-reactions-20260511";
-import { navigate, refreshCurrentPage, renderRoute, routeFromLocation } from "./router.js?v=pagination-rank-list-20260511";
+  toggleAutoSwapAfterPoint,
+} from "./record.js";
+import { navigate, refreshCurrentPage, renderRoute, routeFromLocation } from "./router.js";
 import {
   changeGlobalGamePage,
   changeProfileGamePage,
@@ -53,7 +58,7 @@ import {
   setGlobalStatsPanel,
   clearNetworkFocus,
   setNetworkMode,
-} from "./stats.js?v=pagination-rank-list-20260511";
+} from "./stats.js";
 import {
   closeLogin,
   logout,
@@ -63,7 +68,7 @@ import {
   submitCompetitiveToggle,
   submitLogin,
   submitPasswordChange,
-} from "./session.js?v=account-card-layout-20260511";
+} from "./session.js";
 import { state } from "./state.js";
 import { flushTelemetry, initializeTelemetry, track } from "./telemetry.js";
 
@@ -72,6 +77,7 @@ const ACTOR_LONG_PRESS_MS = 520;
 const ACTOR_LONG_PRESS_MOVE_PX = 12;
 
 let actorLongPress = null;
+let swapLongPress = null;
 let suppressNextActorClick = "";
 let suppressNextActorClickTimer = 0;
 let suppressNextSwapClick = "";
@@ -217,13 +223,27 @@ function consumeSuppressedSwapClick(side) {
   return true;
 }
 
+function clearSwapLongPress() {
+  if (swapLongPress?.timerId) window.clearTimeout(swapLongPress.timerId);
+  swapLongPress = null;
+}
+
 function recordChoiceIsOpen() {
   const game = state.currentGame;
   return Boolean(game && !game.locked && !game.paused && game.selectedActor);
 }
 
+function swapSettingsIsOpen() {
+  const game = state.currentGame;
+  return Boolean(game && !game.locked && !game.paused && (game.pendingSwapPrompt === "red" || game.pendingSwapPrompt === "blue"));
+}
+
 function clickIsInsideRecordChoice(event) {
   return Boolean(event.target.closest("#tableActionPopover:not(.hidden), #playerActionSheet:not(.hidden)"));
+}
+
+function clickIsInsideSwapSettings(event) {
+  return Boolean(event.target.closest("#swapSettingsPopover:not(.hidden), [data-table-swap]"));
 }
 
 function bindActorLongPress() {
@@ -263,15 +283,64 @@ function bindActorLongPress() {
   });
 }
 
+function bindSwapLongPress() {
+  document.addEventListener("pointerdown", (event) => {
+    const swapButton = event.target.closest("[data-table-swap]");
+    if (!swapButton || swapButton.disabled || !state.currentGame) return;
+    if (typeof event.button === "number" && event.button !== 0) return;
+    const side = swapButton.dataset.tableSwap;
+    if (side !== "red" && side !== "blue") return;
+    clearSwapLongPress();
+    swapLongPress = {
+      side,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      longPressed: false,
+      timerId: window.setTimeout(() => {
+        if (!swapLongPress || swapLongPress.side !== side) return;
+        swapLongPress.longPressed = true;
+        suppressSwapClick(side);
+        openSwapSettings(side);
+      }, ACTOR_LONG_PRESS_MS),
+    };
+  });
+
+  document.addEventListener("pointermove", (event) => {
+    if (!swapLongPress || swapLongPress.pointerId !== event.pointerId) return;
+    const distanceX = Math.abs(event.clientX - swapLongPress.startX);
+    const distanceY = Math.abs(event.clientY - swapLongPress.startY);
+    if (distanceX > ACTOR_LONG_PRESS_MOVE_PX || distanceY > ACTOR_LONG_PRESS_MOVE_PX) clearSwapLongPress();
+  });
+
+  document.addEventListener("pointercancel", clearSwapLongPress);
+  document.addEventListener("contextmenu", (event) => {
+    if (!event.target.closest("[data-table-swap]")) return;
+    event.preventDefault();
+  });
+}
+
 function bindEvents() {
   bindActorLongPress();
+  bindSwapLongPress();
 
   document.addEventListener("pointerup", (event) => {
     const swapButton = event.target.closest("[data-table-swap]");
-    if (!swapButton || swapButton.disabled) return;
+    if (!swapButton || swapButton.disabled) {
+      clearSwapLongPress();
+      return;
+    }
     const side = swapButton.dataset.tableSwap;
-    if (side !== "red" && side !== "blue") return;
+    if (side !== "red" && side !== "blue") {
+      clearSwapLongPress();
+      return;
+    }
+    const openedSettings = swapLongPress?.side === side
+      && swapLongPress.pointerId === event.pointerId
+      && swapLongPress.longPressed;
+    clearSwapLongPress();
     event.preventDefault();
+    if (openedSettings) return;
     suppressSwapClick(side);
     addSwapAction(side);
   });
@@ -311,6 +380,12 @@ function bindEvents() {
         return;
       }
       if (side === "red" || side === "blue") addSwapAction(side);
+      return;
+    }
+
+    if (swapSettingsIsOpen() && !clickIsInsideSwapSettings(event)) {
+      event.preventDefault();
+      closeSwapSettings();
       return;
     }
 
@@ -440,11 +515,21 @@ function bindEvents() {
       return;
     }
 
+    if (event.target.closest("#closeSwapSettingsPopover")) {
+      closeSwapSettings();
+      return;
+    }
+
     const detailButton = event.target.closest("[data-game-detail]");
     if (detailButton) loadGameDetail(detailButton.dataset.gameDetail);
   });
 
   document.addEventListener("change", (event) => {
+    const autoSwapToggle = event.target.closest("[data-live-auto-swap]");
+    if (autoSwapToggle) {
+      toggleAutoSwapAfterPoint(autoSwapToggle.dataset.liveAutoSwap, autoSwapToggle.checked);
+      return;
+    }
     if (event.target.closest("[data-player-select]")) {
       handleSetupChange();
       return;
@@ -470,6 +555,7 @@ function bindEvents() {
   $("#closeGameDetailButton")?.addEventListener("click", closeGameDetail);
   $("#gameDetailModal")?.addEventListener("click", (event) => { if (event.target.id === "gameDetailModal") closeGameDetail(); });
   $("#setupPlayerModal")?.addEventListener("click", (event) => { if (event.target.id === "setupPlayerModal") closeSetupPlayerPicker(); });
+  $("#cancelGameModal")?.addEventListener("click", (event) => { if (event.target.id === "cancelGameModal") closeCancelGameConfirmation(); });
 
   $("#gameTypeSelect")?.addEventListener("change", updateGameTypeControls);
   $("#startGameButton")?.addEventListener("click", startGame);
@@ -485,9 +571,11 @@ function bindEvents() {
     if (state.currentGame?.paused) resumeGame();
     else pauseGame();
   });
-  $("#cancelGameButton")?.addEventListener("click", () => {
-    cancelGame();
-    exitRecorderFullscreen();
+  $("#cancelGameButton")?.addEventListener("click", openCancelGameConfirmation);
+  $("#closeCancelGameModalButton")?.addEventListener("click", closeCancelGameConfirmation);
+  $("#keepRecordingButton")?.addEventListener("click", closeCancelGameConfirmation);
+  $("#confirmCancelGameButton")?.addEventListener("click", () => {
+    if (confirmCancelGame()) exitRecorderFullscreen();
   });
   $("#saveGameButton")?.addEventListener("click", async () => {
     await saveGame();

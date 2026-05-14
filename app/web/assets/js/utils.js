@@ -27,6 +27,10 @@ export function signedNumber(value) {
   return number > 0 ? `+${number}` : String(number);
 }
 
+export function formatScorePair(left, right) {
+  return `${left} : ${right}`;
+}
+
 export function plural(value, noun) {
   return `${value} ${noun}${Number(value) === 1 ? "" : "s"}`;
 }

@@ -5,5 +5,6 @@ __pycache__/
 *.pyc
 .pytest_cache/
 node_modules/
+app/web/dist/
 runtime/postgres/
 database/bootstrap_data.sql

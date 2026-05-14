@@ -1,11 +1,11 @@
 import { $, $$ } from "./dom.js";
-import { replayCharts } from "./charts.js?v=root-routes-20260504";
+import { replayCharts } from "./charts.js";
 import { refreshAvatars } from "./avatars.js";
-import { loadAdminDashboard } from "./admin.js?v=admin-password-table-20260511";
-import { loadHomeBootstrap } from "./home.js?v=root-routes-20260504";
-import { loadRecordBootstrap, renderRecordPreview } from "./record.js?v=action-reactions-20260511";
-import { loadPrivateDashboard, populateStatsSeasonSelect, renderPrivateLocked, setStatsPanel } from "./stats.js?v=pagination-rank-list-20260511";
-import { loadAccountSettings, openLogin } from "./session.js?v=account-card-layout-20260511";
+import { loadAdminDashboard } from "./admin.js";
+import { loadHomeBootstrap } from "./home.js";
+import { loadRecordBootstrap, renderRecordPreview } from "./record.js";
+import { loadPrivateDashboard, populateStatsSeasonSelect, renderPrivateLocked, setStatsPanel } from "./stats.js";
+import { loadAccountSettings, openLogin } from "./session.js";
 import { state } from "./state.js";
 import { afterNextPaint, refreshFocusableState, toast } from "./ui.js";
 import { beginPageView, track } from "./telemetry.js";
