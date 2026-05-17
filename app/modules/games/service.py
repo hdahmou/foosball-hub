@@ -4,8 +4,8 @@ from typing import Any
 
 from psycopg2.pool import SimpleConnectionPool
 
+from app.modules.games.action_catalog import ActionCatalog
 from app.modules.games.elo import build_updated_elo_scores
-from app.modules.games.encoder import validate_live_actions
 from app.modules.games.errors import InvalidMessageError, NotFoundError
 from app.modules.games.parser import parse_game_string
 from app.modules.games.repository import Repository
@@ -25,8 +25,9 @@ def _display_username(
 
 
 class Service:
-    def __init__(self, db_pool: SimpleConnectionPool):
+    def __init__(self, db_pool: SimpleConnectionPool, action_catalog: ActionCatalog | None = None):
         self.repository = Repository(db_pool)
+        self.action_catalog = action_catalog
 
     def close(self) -> None:
         self.repository.close()
@@ -45,12 +46,12 @@ class Service:
             if not game_actions:
                 raise InvalidMessageError("Game message does not contain any actions")
 
-            action_types = self.repository.load_action_types()
-            validate_live_actions(
+            action_catalog = self._require_action_catalog()
+            action_catalog.validate_live_actions(
                 game_type=int(parsed_game["game_type"]),
                 actions=game_actions,
             )
-            red_score, blue_score = self._calculate_scores(game_actions, action_types)
+            red_score, blue_score = self._calculate_scores(game_actions, action_catalog)
             game_date = parsed_game["game_date"]
             latest_season = get_selected_season(self.repository)
 
@@ -75,7 +76,7 @@ class Service:
                 game_actions=game_actions,
                 player_game_ids=player_game_ids,
                 players_initial_position=parsed_game["players_initial_position"],
-                action_types=action_types,
+                action_catalog=action_catalog,
             )
             self.repository.insert_actions(actions)
             self.repository.update_player_game_position_times(
@@ -107,6 +108,11 @@ class Service:
                     self.repository.commit()
                 except Exception:
                     self.repository.rollback()
+
+    def _require_action_catalog(self) -> ActionCatalog:
+        if self.action_catalog is None:
+            raise RuntimeError("Action catalog is required to add games")
+        return self.action_catalog
 
     def delete_game(self, game_id: int) -> None:
         game_context = self.repository.get_game_context(game_id)
@@ -313,19 +319,15 @@ class Service:
     def _calculate_scores(
         self,
         game_actions: list[dict[str, Any]],
-        action_types: dict[str, dict[str, Any]],
+        action_catalog: ActionCatalog,
     ) -> tuple[int, int]:
         red_score = 0
         blue_score = 0
 
         for action in game_actions:
-            action_name = action["name"]
-            action_side = action["side"]
-            actor_impact = action_types[action_name]["actor_impact"]
-            other_impact = action_types[action_name]["other_impact"]
-
-            red_score += actor_impact if action_side == "red" else other_impact
-            blue_score += other_impact if action_side == "red" else actor_impact
+            red_delta, blue_delta = action_catalog.score_delta(action)
+            red_score += red_delta
+            blue_score += blue_delta
 
         return red_score, blue_score
 
@@ -334,7 +336,7 @@ class Service:
         game_actions: list[dict[str, Any]],
         player_game_ids: dict[int, int],
         players_initial_position: list[dict[str, Any]],
-        action_types: dict[str, dict[str, Any]],
+        action_catalog: ActionCatalog,
     ) -> tuple[list[dict[str, Any]], dict[int, list[str]]]:
         player_positions = {}
         for player in players_initial_position:
@@ -375,12 +377,12 @@ class Service:
                     and position_info["position"] == "attack"
                 )
                 processed_actions.append(
-                    {
-                        "offset_time": offset_time,
-                        "fk_action_type": action_types["swap_players"]["id"],
-                        "position": None,
-                        "fk_player_game": player_positions[actor_player_id]["player_game_id"],
-                    }
+                        {
+                            "offset_time": offset_time,
+                            "fk_action_type": action_catalog.require("swap_players").id,
+                            "position": None,
+                            "fk_player_game": player_positions[actor_player_id]["player_game_id"],
+                        }
                 )
                 for position_info in player_positions.values():
                     player_game_id = position_info["player_game_id"]
@@ -395,7 +397,7 @@ class Service:
                     processed_actions.append(
                         {
                             "offset_time": offset_time,
-                            "fk_action_type": action_types[action_name]["id"],
+                            "fk_action_type": action_catalog.require(action_name).id,
                             "position": action_position,
                             "fk_player_game": position_info["player_game_id"],
                         }

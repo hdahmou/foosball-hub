@@ -138,11 +138,12 @@ function renderHomeChart(charts = state.publicStats?.charts || {}) {
   current.render(charts);
 }
 
-export function changeHomeChart(direction) {
+export async function changeHomeChart(direction) {
   const delta = direction === "prev" ? -1 : 1;
   state.homeChartIndex = (state.homeChartIndex + delta + HOME_CHARTS.length) % HOME_CHARTS.length;
   track("home.chart_switch", { index: state.homeChartIndex });
   renderHomeChart();
+  await loadHomeBootstrap({ force: true, silent: true });
 }
 
 export async function loadHomeBootstrap({ force = false, silent = false } = {}) {

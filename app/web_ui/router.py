@@ -11,9 +11,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from pydantic import BaseModel, Field, field_validator, model_validator
 from psycopg2.pool import SimpleConnectionPool
 
-from app.api.dependencies import get_db_pool, get_settings
+from app.api.dependencies import get_action_catalog, get_db_pool, get_settings
 from app.core.config import Settings
 from app.core.exceptions import handle_db_error
+from app.modules.games.action_catalog import ActionCatalog
 from app.modules.games.encoder import STRICT_GAME_TYPE_ID, encode_game_message
 from app.modules.games.errors import InvalidMessageError
 from app.modules.games.role_metrics import combine_role_usages
@@ -67,15 +68,7 @@ class BalanceRequest(BaseModel):
 
 
 class LiveActionRequest(BaseModel):
-    name: Literal[
-        "goal",
-        "gamelle",
-        "lob_goal",
-        "lob_gamelle",
-        "gamelle_lob",
-        "suicide_goal",
-        "swap_players",
-    ]
+    name: str = Field(min_length=1, max_length=255)
     side: Literal["red", "blue"]
     position: Literal["attack", "defense"] | None = None
     offset_time: int = Field(ge=0, le=4095)
@@ -117,26 +110,11 @@ class StandardTeamsRequest(BaseModel):
 
 
 class StandardActionRequest(BaseModel):
-    type: Literal[
-        "goal",
-        "gamelle",
-        "lob_goal",
-        "lob_gamelle",
-        "gamelle_lob",
-        "suicide_goal",
-        "swap_players",
-    ]
+    type: str = Field(min_length=1, max_length=255)
     side: Literal["red", "blue"]
     position: Literal["attack", "defense"] | None = None
     player_id: int | None = None
     offset_seconds: int = Field(ge=0, le=4095)
-
-    @model_validator(mode="after")
-    def require_position_for_scoring_actions(self) -> "StandardActionRequest":
-        if self.type != "swap_players" and self.position is None:
-            raise ValueError("Scoring actions require a position")
-        return self
-
 
 class StandardGameRequest(BaseModel):
     started_at: datetime | None = None
@@ -1029,6 +1007,13 @@ def update_my_password(
         player_service.close()
 
 
+@router.get("/action-types")
+def action_types(
+    action_catalog: ActionCatalog = Depends(get_action_catalog),
+) -> dict[str, Any]:
+    return action_catalog.to_web_payload()
+
+
 @router.get("/home")
 def home_bootstrap(
     season_id: int | None = Query(None),
@@ -1224,8 +1209,9 @@ def add_standard_game(
     game: StandardGameRequest,
     user: dict[str, Any] | None = Depends(optional_web_user),
     db_pool: SimpleConnectionPool = Depends(get_db_pool),
+    action_catalog: ActionCatalog = Depends(get_action_catalog),
 ) -> dict[str, Any]:
-    game_service = GameService(db_pool)
+    game_service = GameService(db_pool, action_catalog=action_catalog)
     try:
         return _create_encoded_live_game(
             game=_standard_game_to_live_game(game),

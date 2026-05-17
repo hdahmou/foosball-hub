@@ -57,26 +57,6 @@ class Repository(SeasonalEloRepositoryMixin):
         finally:
             cursor.close()
 
-    def load_action_types(self) -> dict[str, dict[str, Any]]:
-        cursor = self.dict_cursor()
-        try:
-            cursor.execute(
-                """
-                SELECT id, name, actor_team_score_impact, other_team_score_impact
-                FROM action_type
-                """
-            )
-            action_types = {}
-            for row in cursor.fetchall():
-                action_types[row["name"]] = {
-                    "id": row["id"],
-                    "actor_impact": row["actor_team_score_impact"],
-                    "other_impact": row["other_team_score_impact"],
-                }
-            return action_types
-        finally:
-            cursor.close()
-
     def insert_game_entry(
         self,
         game_type: str,

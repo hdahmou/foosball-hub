@@ -27,17 +27,15 @@ _ACTION_TYPE_ID_LOOKUP = {
     for action_id, action_type in _ID_ACTION_TYPE_MAP.items()
 }
 
-ACTION_IMPACTS: dict[str, tuple[int, int]] = {
-    "goal": (1, 0),
-    "gamelle": (0, -1),
-    "lob_goal": (2, 0),
-    "lob_gamelle": (2, -1),
-    "gamelle_lob": (-1, 2),
-    "suicide_goal": (0, 1),
-    "swap_players": (0, 0),
-}
+WIRE_ONLY_ACTIONS = {"start_game", "end_game"}
 
-SCORING_ACTIONS = {name for name, (actor, other) in ACTION_IMPACTS.items() if actor or other}
+
+def mapped_action_names() -> frozenset[str]:
+    return frozenset(
+        str(action_type["name"])
+        for action_type in _ID_ACTION_TYPE_MAP.values()
+        if action_type["name"] not in WIRE_ONLY_ACTIONS
+    )
 
 
 def encode_number(value: int, width: int) -> str:
@@ -70,31 +68,11 @@ def get_action_type_id(action: dict[str, Any]) -> int:
     return action_type_id
 
 
-def action_score_delta(action: dict[str, Any]) -> tuple[int, int]:
-    name = str(action.get("name") or "")
-    side = str(action.get("side") or "")
-    actor_impact, other_impact = ACTION_IMPACTS.get(name, (0, 0))
-    if side == "red":
-        return actor_impact, other_impact
-    if side == "blue":
-        return other_impact, actor_impact
-    return 0, 0
-
-
-def validate_live_actions(
-    *,
-    game_type: int,
-    actions: list[dict[str, Any]],
-) -> None:
+def validate_compact_actions(actions: list[dict[str, Any]]) -> None:
     if not actions:
         raise InvalidMessageError("Game message does not contain any actions")
 
-    if not any(action.get("name") in SCORING_ACTIONS for action in actions):
-        raise InvalidMessageError("A game must contain at least one scoring action")
-
     previous_offset = -1
-    red_score = 0
-    blue_score = 0
 
     for action in actions:
         try:
@@ -108,18 +86,7 @@ def validate_live_actions(
             raise InvalidMessageError("Actions must be ordered by increasing time")
         previous_offset = offset_time
 
-        name = str(action.get("name") or "")
-        if name not in ACTION_IMPACTS:
-            raise InvalidMessageError(f"Unknown action type: {name}")
-
-        red_delta, blue_delta = action_score_delta(action)
-        red_score += red_delta
-        blue_score += blue_delta
-
-    if red_score == blue_score:
-        raise InvalidMessageError("A game cannot be saved as a draw")
-    if max(red_score, blue_score) < MIN_COMPLETED_SCORE:
-        raise InvalidMessageError("A game can only be saved once a side reaches at least 10")
+        get_action_type_id(action)
 
 
 def encode_game_message(
@@ -146,7 +113,7 @@ def encode_game_message(
     if duration_seconds < 0 or duration_seconds > MAX_TWO_DIGIT_VALUE:
         raise InvalidMessageError("Game duration is outside the supported compact range")
 
-    validate_live_actions(game_type=game_type, actions=actions)
+    validate_compact_actions(actions)
 
     metadata = "".join(
         [

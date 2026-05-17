@@ -5,27 +5,9 @@ export const STORAGE = {
 export const STRICT_GAME_TYPE = 1;
 export const STRICT_TARGET = 10;
 
-export const ACTIONS = [
-  { name: "goal", label: "Goal", short: "+1", detail: "Score for this side" },
-  { name: "gamelle", label: "Gamelle", short: "−1", detail: "Remove one from the other side" },
-  { name: "lob_goal", label: "Lob", short: "+2", detail: "Two points here" },
-  { name: "lob_gamelle", label: "Lob gamelle", short: "+2 / −1", detail: "Two here, one off there" },
-  { name: "gamelle_lob", label: "Gamelle lob", short: "−1 / +2", detail: "One off here, two there" },
-  { name: "suicide_goal", label: "Suicide", short: "+1 other", detail: "Point for the other side" },
-];
-
-export const ACTION_LABELS = Object.fromEntries(ACTIONS.map((action) => [action.name, action.label]));
-ACTION_LABELS.swap_players = "Swap positions";
-
-export const IMPACTS = {
-  goal: { actor: 1, other: 0 },
-  gamelle: { actor: 0, other: -1 },
-  lob_goal: { actor: 2, other: 0 },
-  lob_gamelle: { actor: 2, other: -1 },
-  gamelle_lob: { actor: -1, other: 2 },
-  suicide_goal: { actor: 0, other: 1 },
-  swap_players: { actor: 0, other: 0 },
-};
+export let ACTIONS = [];
+export let ACTION_LABELS = {};
+export let IMPACTS = {};
 
 export const SELECT_IDS = {
   red_attack: "#redAttackSelect",
@@ -53,6 +35,8 @@ export const state = {
   setupIds: null,
   activeSetupKey: null,
   players: [],
+  actionTypes: [],
+  actionTypeByName: {},
   contactEmail: "",
   homeChartIndex: 0,
   publicStats: null,
@@ -70,3 +54,54 @@ export const state = {
     admin: false,
   },
 };
+
+export function setActionCatalog(actionTypes = []) {
+  const normalized = actionTypes.map((actionType) => normalizeActionType(actionType));
+  state.actionTypes = normalized;
+  state.actionTypeByName = Object.fromEntries(normalized.map((actionType) => [actionType.name, actionType]));
+  ACTIONS = normalized
+    .filter((actionType) => actionType.is_scoring)
+    .map((actionType) => ({
+      name: actionType.name,
+      label: actionType.label,
+      short: actionType.short,
+      detail: actionType.detail,
+    }));
+  ACTION_LABELS = Object.fromEntries(normalized.map((actionType) => [actionType.name, actionType.label]));
+  IMPACTS = Object.fromEntries(normalized.map((actionType) => [
+    actionType.name,
+    { actor: actionType.actor, other: actionType.other },
+  ]));
+}
+
+function normalizeActionType(actionType) {
+  const name = String(actionType?.name || "");
+  const actor = Number(actionType?.actor || 0);
+  const other = Number(actionType?.other || 0);
+  return {
+    id: Number(actionType?.id || 0),
+    name,
+    label: String(actionType?.label || labelFromName(name)),
+    short: String(actionType?.short || impactSummary(actor, other)),
+    detail: String(actionType?.detail || `Score impact ${impactSummary(actor, other)}`),
+    actor,
+    other,
+    is_scoring: Boolean(actionType?.is_scoring ?? (actor || other)),
+  };
+}
+
+function labelFromName(name) {
+  const label = name.replaceAll("_", " ");
+  return label ? `${label.slice(0, 1).toUpperCase()}${label.slice(1)}` : "Action";
+}
+
+function signed(value) {
+  return value > 0 ? `+${value}` : `-${Math.abs(value)}`;
+}
+
+function impactSummary(actor, other) {
+  const parts = [];
+  if (actor) parts.push(signed(actor));
+  if (other) parts.push(`${signed(other)} other`);
+  return parts.length ? parts.join(" / ") : "0";
+}

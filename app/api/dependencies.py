@@ -3,6 +3,7 @@ from fastapi.security import APIKeyHeader, HTTPBasic, HTTPBasicCredentials
 from psycopg2.pool import SimpleConnectionPool
 
 from app.core.config import Settings, get_settings as load_settings
+from app.modules.games.action_catalog import ActionCatalog
 
 
 admin_token_header = APIKeyHeader(
@@ -22,6 +23,16 @@ def get_db_pool(request: Request) -> SimpleConnectionPool:
             detail="Database connection not available",
         )
     return db_pool
+
+
+def get_action_catalog(request: Request) -> ActionCatalog:
+    action_catalog = getattr(request.app.state, "action_catalog", None)
+    if action_catalog is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Action catalog not available",
+        )
+    return action_catalog
 
 
 def get_settings(request: Request) -> Settings:
@@ -55,4 +66,3 @@ async def docs_admin_required(
         detail="Invalid admin token" if has_credentials else "Missing admin token",
         headers={"WWW-Authenticate": "Basic"},
     )
-

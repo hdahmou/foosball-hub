@@ -1,5 +1,6 @@
 import { $, $$ } from "./dom.js";
 import { actionIcon } from "./action-icons.js";
+import { loadActionTypes } from "./actions.js";
 import { replayCharts, resizeCharts } from "./charts.js";
 import { refreshAvatars } from "./avatars.js";
 import { afterNextPaint, refreshFocusableState } from "./ui.js";
@@ -22,6 +23,7 @@ import {
   balanceTeams,
   clearSelectedActor,
   closeCancelGameConfirmation,
+  closeSaveGamePrompt,
   closeSetupPlayerPicker,
   confirmCancelGame,
   discardDraft,
@@ -556,6 +558,7 @@ function bindEvents() {
   $("#gameDetailModal")?.addEventListener("click", (event) => { if (event.target.id === "gameDetailModal") closeGameDetail(); });
   $("#setupPlayerModal")?.addEventListener("click", (event) => { if (event.target.id === "setupPlayerModal") closeSetupPlayerPicker(); });
   $("#cancelGameModal")?.addEventListener("click", (event) => { if (event.target.id === "cancelGameModal") closeCancelGameConfirmation(); });
+  $("#saveGamePromptModal")?.addEventListener("click", (event) => { if (event.target.id === "saveGamePromptModal") closeSaveGamePrompt(); });
 
   $("#gameTypeSelect")?.addEventListener("change", updateGameTypeControls);
   $("#startGameButton")?.addEventListener("click", startGame);
@@ -576,6 +579,13 @@ function bindEvents() {
   $("#keepRecordingButton")?.addEventListener("click", closeCancelGameConfirmation);
   $("#confirmCancelGameButton")?.addEventListener("click", () => {
     if (confirmCancelGame()) exitRecorderFullscreen();
+  });
+  $("#closeSaveGamePromptButton")?.addEventListener("click", closeSaveGamePrompt);
+  $("#keepScoringButton")?.addEventListener("click", closeSaveGamePrompt);
+  $("#confirmSaveGameButton")?.addEventListener("click", async () => {
+    closeSaveGamePrompt();
+    await saveGame();
+    if (!state.currentGame) exitRecorderFullscreen();
   });
   $("#saveGameButton")?.addEventListener("click", async () => {
     await saveGame();
@@ -621,6 +631,7 @@ export async function init() {
   initializeTelemetry();
   setSessionChangeHandler(refreshCurrentPage);
   bindEvents();
+  await loadActionTypes();
   updateFullscreenButton();
   updateGameTypeControls();
   await renderRoute(routeFromLocation());

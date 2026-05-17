@@ -109,7 +109,7 @@ export async function renderRoute(route = routeFromLocation(), { force = false }
       state.route = "/";
       renderNav();
       $("#homePage")?.classList.remove("hidden");
-      await loadHomeBootstrap({ force: false });
+      await loadHomeBootstrap({ force: true });
       toast("Sign in to open settings.", "info", 2400);
       openLogin();
       finalizeRoute("Home");
@@ -137,7 +137,7 @@ export async function renderRoute(route = routeFromLocation(), { force = false }
   }
 
   $("#homePage")?.classList.remove("hidden");
-  await loadHomeBootstrap({ force });
+  await loadHomeBootstrap({ force: true });
   finalizeRoute("Home");
 }
 

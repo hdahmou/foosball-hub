@@ -12,6 +12,7 @@ from app.admin.router import router as admin_router
 from app.api.dependencies import docs_admin_required
 from app.core.config import get_settings
 from app.db.pool import create_db_pool
+from app.modules.games.action_catalog import load_action_catalog
 from app.web_ui.router import router as web_router
 
 
@@ -35,10 +36,12 @@ async def lifespan(app: FastAPI):
 
     db_pool = create_db_pool(settings=settings)
     app.state.db_pool = db_pool
+    app.state.action_catalog = load_action_catalog(db_pool)
 
     try:
         yield
     finally:
+        app.state.action_catalog = None
         db_pool.closeall()
         app.state.db_pool = None
         logger.info("Database connection pool closed")

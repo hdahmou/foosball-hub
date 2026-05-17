@@ -205,11 +205,6 @@
                 </div>
               </div>
 
-              <div class="setup-helper">
-                <strong>Build the table</strong>
-                <span>Tap a slot to open the roster. Blue is the top row, red is the bottom row.</span>
-              </div>
-
               <div class="setup-move-row" aria-label="Quick setup moves">
                 <button id="switchTeamsSetupButton" class="ghost-button small" type="button">Switch teams</button>
               </div>
@@ -819,6 +814,19 @@
         <div class="inline-actions modal-actions">
           <button id="keepRecordingButton" class="ghost-button" type="button" autofocus>Keep recording</button>
           <button id="confirmCancelGameButton" class="danger-button" type="button">Cancel game</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="saveGamePromptModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="saveGamePromptTitle" aria-describedby="saveGamePromptSummary">
+      <div class="modal-card">
+        <button id="closeSaveGamePromptButton" class="modal-close" type="button" aria-label="Close save prompt">×</button>
+        <p class="eyebrow">Target reached</p>
+        <h2 id="saveGamePromptTitle">Save this game?</h2>
+        <p id="saveGamePromptSummary" class="modal-copy">One team has reached 10 points. You can save the game now or keep scoring.</p>
+        <div class="inline-actions modal-actions">
+          <button id="keepScoringButton" class="ghost-button" type="button">Keep scoring</button>
+          <button id="confirmSaveGameButton" class="primary-button" type="button" autofocus>Save game</button>
         </div>
       </div>
     </div>

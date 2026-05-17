@@ -70,6 +70,34 @@ class WebRecordPageTests(unittest.TestCase):
         self.assertIn('export function confirmCancelGame()', record_js)
         self.assertIn('.modal-actions', styles_css)
 
+    def test_record_page_prompts_to_save_when_target_is_reached(self):
+        index_html = (ROOT / "app" / "web" / "index.html").read_text()
+        main_js = (ROOT / "app" / "web" / "assets" / "js" / "main.js").read_text()
+        record_js = (ROOT / "app" / "web" / "assets" / "js" / "record.js").read_text()
+
+        self.assertIn('id="saveGamePromptModal"', index_html)
+        self.assertIn('aria-describedby="saveGamePromptSummary"', index_html)
+        self.assertIn('id="keepScoringButton"', index_html)
+        self.assertIn('id="confirmSaveGameButton"', index_html)
+        self.assertIn("function shouldPromptToSave(game, previousScores, nextScores)", record_js)
+        self.assertIn("previousHighScore < STRICT_TARGET", record_js)
+        self.assertIn("nextHighScore >= STRICT_TARGET", record_js)
+        self.assertIn("game.savePromptShown = true;", record_js)
+        self.assertIn("openSaveGamePrompt();", record_js)
+        self.assertIn('$("#saveGamePromptModal")?.addEventListener("click"', main_js)
+        self.assertIn('$("#keepScoringButton")?.addEventListener("click", closeSaveGamePrompt);', main_js)
+        self.assertIn('$("#confirmSaveGameButton")?.addEventListener("click", async () => {', main_js)
+
+    def test_successful_save_reverses_setup_colors_by_default(self):
+        record_js = (ROOT / "app" / "web" / "assets" / "js" / "record.js").read_text()
+
+        self.assertIn("function reverseSetupTeamColorsAfterSave()", record_js)
+        self.assertIn('setSetupValue("red_attack", ids.blue_attack);', record_js)
+        self.assertIn('setSetupValue("red_defense", ids.blue_defense);', record_js)
+        self.assertIn('setSetupValue("blue_attack", ids.red_attack);', record_js)
+        self.assertIn('setSetupValue("blue_defense", ids.red_defense);', record_js)
+        self.assertIn("reverseSetupTeamColorsAfterSave();", record_js)
+
     def test_record_page_supports_auto_switch_after_points(self):
         index_html = (ROOT / "app" / "web" / "index.html").read_text()
         main_js = (ROOT / "app" / "web" / "assets" / "js" / "main.js").read_text()
@@ -114,6 +142,15 @@ class WebRecordPageTests(unittest.TestCase):
         self.assertIn("score_after: formatScorePair(red, blue)", stats_js)
         self.assertIn("${escapeHtml(formatScorePair(redScore, blueScore))}", stats_js)
         self.assertIn('from "./utils.js";', stats_js)
+
+    def test_home_charts_refresh_public_stats(self):
+        home_js = (ROOT / "app" / "web" / "assets" / "js" / "home.js").read_text()
+        router_js = (ROOT / "app" / "web" / "assets" / "js" / "router.js").read_text()
+
+        self.assertIn("export async function changeHomeChart(direction)", home_js)
+        self.assertIn("await loadHomeBootstrap({ force: true, silent: true });", home_js)
+        self.assertIn('$("#homePage")?.classList.remove("hidden");', router_js)
+        self.assertIn("await loadHomeBootstrap({ force: true });", router_js)
 
     def test_vite_build_pipeline_replaces_manual_cache_busting(self):
         package = json.loads((ROOT / "package.json").read_text())

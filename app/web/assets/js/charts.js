@@ -310,6 +310,14 @@ function networkPlayerName(player) {
   return String(player?.username || `Player ${networkPlayerId(player)}`);
 }
 
+function networkGameLabel(games) {
+  return `${games} game${games === 1 ? "" : "s"}`;
+}
+
+function networkPercentLabel(value, total) {
+  return total ? `${Math.round((value / total) * 100)}%` : "—";
+}
+
 function networkLinkTooltip(row, mode) {
   const [first, second] = row.players;
   const firstName = networkPlayerName(first);
@@ -318,19 +326,17 @@ function networkLinkTooltip(row, mode) {
   if (mode === "both") {
     const withGames = asNumber(row.with_games);
     const againstGames = asNumber(row.against_games);
-    return `${escapeTooltipHtml(firstName)} + ${escapeTooltipHtml(secondName)}<br/>${games} total game${games === 1 ? "" : "s"}<br/>${withGames} with · ${againstGames} against`;
+    return `${escapeTooltipHtml(firstName)} + ${escapeTooltipHtml(secondName)}<br/>${networkGameLabel(games)} · ${withGames} with · ${againstGames} against<br/>${networkPercentLabel(withGames, games)} with · ${networkPercentLabel(againstGames, games)} against`;
   }
   if (mode === "against") {
     const winsByPlayer = row.wins_by_player || {};
     const firstWins = asNumber(winsByPlayer[networkPlayerId(first)]);
     const secondWins = asNumber(winsByPlayer[networkPlayerId(second)]);
-    return `${escapeTooltipHtml(firstName)} vs ${escapeTooltipHtml(secondName)}<br/>${games} opposed game${games === 1 ? "" : "s"}<br/>${escapeTooltipHtml(firstName)} ${firstWins}W · ${escapeTooltipHtml(secondName)} ${secondWins}W`;
+    return `${escapeTooltipHtml(firstName)} vs ${escapeTooltipHtml(secondName)}<br/>${networkGameLabel(games)} · ${escapeTooltipHtml(firstName)} ${firstWins}W · ${escapeTooltipHtml(secondName)} ${secondWins}W<br/>${escapeTooltipHtml(firstName)} ${networkPercentLabel(firstWins, games)} · ${escapeTooltipHtml(secondName)} ${networkPercentLabel(secondWins, games)}`;
   }
   const wins = asNumber(row.wins);
-  const winRate = Number(row.win_rate);
-  const record = `${wins}–${Math.max(0, games - wins)}`;
-  const label = Number.isFinite(winRate) ? `${Math.round(winRate * 100)}% win rate` : `${wins} wins`;
-  return `${escapeTooltipHtml(firstName)} + ${escapeTooltipHtml(secondName)}<br/>${games} shared game${games === 1 ? "" : "s"}<br/>${escapeTooltipHtml(record)} · ${escapeTooltipHtml(label)}`;
+  const losses = Math.max(0, games - wins);
+  return `${escapeTooltipHtml(firstName)} + ${escapeTooltipHtml(secondName)}<br/>${networkGameLabel(games)} · ${wins}W · ${losses}L<br/>${networkPercentLabel(wins, games)} win rate`;
 }
 
 function networkTooltipTitle(row, mode) {

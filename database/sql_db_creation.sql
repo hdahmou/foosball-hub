@@ -131,7 +131,7 @@ create table public.competitive_flag_switch (
 
 
 INSERT INTO "public"."game_type" ("id", "name") VALUES (0, 'free'), (1, 'strict');
-INSERT INTO "public"."action_type" ("id", "name", "actor_team_score_impact", "other_team_score_impact") VALUES ('2', 'goal', '1', '0'), ('3', 'gamelle', '0', '-1'), ('4', 'lob_goal', '2', '0'), ('5', 'lob_gamelle', '2', '-1'), ('6', 'gamelle_lob', '-1', '2'), ('7', 'suicide_goal', '0', '1'), ('8', 'swap_players', '0', '0');
+INSERT INTO "public"."action_type" ("id", "name", "actor_team_score_impact", "other_team_score_impact") VALUES ('2', 'goal', '1', '0'), ('3', 'gamelle', '0', '-1'), ('4', 'lob_goal', '2', '0'), ('5', 'lob_gamelle', '2', '-1'), ('6', 'gamelle_lob', '1', '-2'), ('7', 'suicide_goal', '0', '1'), ('8', 'swap_players', '0', '0');
 
 SELECT setval(
     pg_get_serial_sequence('public.action_type', 'id'),

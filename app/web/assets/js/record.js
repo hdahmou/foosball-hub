@@ -9,7 +9,6 @@ import { setBusy, toast } from "./ui.js";
 import { track } from "./telemetry.js";
 
 const DEFAULT_SCORING_ACTION = "goal";
-const SPECIAL_ACTIONS = ACTIONS.filter((action) => action.name !== DEFAULT_SCORING_ACTION);
 const SETUP_ORDER = ["blue_attack", "blue_defense", "red_defense", "red_attack"];
 const SETUP_LABELS = {
   blue_attack: { side: "blue", position: "attack", sideLabel: "Blue", roleLabel: "Attack" },
@@ -44,6 +43,7 @@ export async function loadRecordBootstrap({ force = false } = {}) {
 
 export function renderRecordLocked() {
   document.body.classList.remove("record-live-mode");
+  closeSaveGamePrompt();
   if (state.currentGame) {
     saveDraft();
     stopTimer();
@@ -273,6 +273,15 @@ export function switchSetupTeams() {
   handleSetupChange();
 }
 
+function reverseSetupTeamColorsAfterSave() {
+  const ids = selectedSetupIds();
+  setSetupValue("red_attack", ids.blue_attack);
+  setSetupValue("red_defense", ids.blue_defense);
+  setSetupValue("blue_attack", ids.red_attack);
+  setSetupValue("blue_defense", ids.red_defense);
+  state.activeSetupKey = null;
+}
+
 export function swapSetupAcrossSides(position) {
   if (state.currentGame) return;
   const ids = selectedSetupIds();
@@ -428,6 +437,33 @@ function actionCountLabel(game) {
 function gameCanBeSaved(game) {
   if (!game) return false;
   return game.scores.red !== game.scores.blue && Math.max(game.scores.red, game.scores.blue) >= STRICT_TARGET;
+}
+
+function shouldPromptToSave(game, previousScores, nextScores) {
+  if (!game || game.savePromptShown) return false;
+  const previousHighScore = Math.max(asNumber(previousScores?.red), asNumber(previousScores?.blue));
+  const nextHighScore = Math.max(asNumber(nextScores?.red), asNumber(nextScores?.blue));
+  return previousHighScore < STRICT_TARGET
+    && nextHighScore >= STRICT_TARGET
+    && nextScores.red !== nextScores.blue;
+}
+
+function scoreSummary(game = state.currentGame) {
+  const redScore = asNumber(game?.scores?.red);
+  const blueScore = asNumber(game?.scores?.blue);
+  const leader = redScore > blueScore ? "Red" : blueScore > redScore ? "Blue" : "A team";
+  return `${leader} reached ${Math.max(redScore, blueScore)} points. Current score: Red ${redScore}, Blue ${blueScore}.`;
+}
+
+export function openSaveGamePrompt() {
+  const game = state.currentGame;
+  if (!game || !gameCanBeSaved(game)) return;
+  setText("#saveGamePromptSummary", `${scoreSummary(game)} You can save this game now or keep scoring.`);
+  openModal($("#saveGamePromptModal"));
+}
+
+export function closeSaveGamePrompt() {
+  closeModal($("#saveGamePromptModal"));
 }
 
 function roleBadgeMarkup(position) {
@@ -641,6 +677,10 @@ function actionButtonMarkup(action, disabledReason = "") {
   `;
 }
 
+function specialActions() {
+  return ACTIONS.filter((action) => action.name !== DEFAULT_SCORING_ACTION);
+}
+
 function renderTableActionPopover(game) {
   const popover = $("#tableActionPopover");
   if (!popover) return;
@@ -663,7 +703,7 @@ function renderTableActionPopover(game) {
       <button id="closeTableActionPopover" class="ghost-button small" type="button" aria-label="Close action choices">×</button>
     </div>
     <div class="action-deck">
-      ${SPECIAL_ACTIONS.map((action) => actionButtonMarkup(action, actionDisabledReason(game, action))).join("")}
+      ${specialActions().map((action) => actionButtonMarkup(action, actionDisabledReason(game, action))).join("")}
     </div>
   `;
   refreshAvatars(popover);
@@ -788,6 +828,7 @@ function addScoringActionForActor(actorKey, actionName, source) {
   const delta = actionDelta(action);
   const nextRed = game.scores.red + delta.red;
   const nextBlue = game.scores.blue + delta.blue;
+  const promptToSave = shouldPromptToSave(game, game.scores, { red: nextRed, blue: nextBlue });
   hideMessage("#recorderMessage");
   game.actions.push(action);
   game.scores.red = nextRed;
@@ -808,6 +849,12 @@ function addScoringActionForActor(actorKey, actionName, source) {
   renderLiveGame();
   if (delta.red !== 0) pulseScore("red");
   if (delta.blue !== 0) pulseScore("blue");
+  if (promptToSave) {
+    game.savePromptShown = true;
+    track("record.save_prompt", { red_score: nextRed, blue_score: nextBlue });
+    saveDraft();
+    openSaveGamePrompt();
+  }
   return true;
 }
 
@@ -856,6 +903,7 @@ export function startGame() {
       actions: [],
       locked: false,
       paused: false,
+      savePromptShown: false,
     };
     closeModal($("#setupPlayerModal"));
     hideMessage("#recorderMessage");
@@ -927,6 +975,7 @@ export function cancelGame() {
   track("record.cancel", { actions: game?.actions?.length || 0, elapsed_seconds: Math.floor(currentElapsed()) }, { flushNow: true });
   stopTimer();
   state.currentGame = null;
+  closeSaveGamePrompt();
   localStorage.removeItem(STORAGE.draft);
   hideMessage("#recorderMessage");
   checkDraft();
@@ -1069,6 +1118,8 @@ export async function saveGame() {
     localStorage.removeItem(STORAGE.draft);
     stopTimer();
     state.currentGame = null;
+    closeSaveGamePrompt();
+    reverseSetupTeamColorsAfterSave();
     state.loaded.home = false;
     state.loaded.private = false;
     await loadRecordBootstrap({ force: true });
