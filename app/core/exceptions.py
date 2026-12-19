@@ -1,15 +1,22 @@
+import logging
+from typing import NoReturn
+
 import psycopg2
 from fastapi import HTTPException, status
 
 
-def handle_db_error(exc: Exception) -> None:
+logger = logging.getLogger(__name__)
+
+
+def handle_db_error(exc: psycopg2.Error) -> NoReturn:
+    logger.warning("Database request failed", exc_info=exc)
     if isinstance(exc, psycopg2.errors.UniqueViolation):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"Resource already exists: {str(exc)}",
-        )
+            detail="Resource already exists",
+        ) from exc
 
     raise HTTPException(
         status_code=status.HTTP_400_BAD_REQUEST,
-        detail=str(exc),
-    )
+        detail="Database request failed",
+    ) from exc

@@ -1,11 +1,23 @@
 import unittest
 
-from app.web_ui.router import _build_duo_chemistry, _build_opponent_network
+from app.web_ui.analytics import best_balanced_split, build_duo_chemistry, build_opponent_network
 
 
 class WebNetworkRelationshipTests(unittest.TestCase):
+    def test_balanced_split_ranks_three_unique_pairings_with_unrated_players(self):
+        split = best_balanced_split([
+            {"id": 4, "elo_score": 1100},
+            {"id": 2, "elo_score": 1050},
+            {"id": 1, "elo_score": 1150},
+            {"id": 3, "elo_score": None},
+        ])
+
+        self.assertEqual(split["difference"], 0)
+        self.assertEqual([row["red_ids"] for row in split["alternatives"]], [[1, 3], [1, 2], [1, 4]])
+        self.assertEqual([player["id"] for player in split["blue_team"]], [4, 2])
+
     def test_duo_chemistry_counts_same_side_games_only(self):
-        rows = _build_duo_chemistry(_sample_games())
+        rows = build_duo_chemistry(_sample_games())
 
         alice_bob = _row_for(rows, 1, 2)
         alice_chloe = _row_for(rows, 1, 3)
@@ -19,7 +31,7 @@ class WebNetworkRelationshipTests(unittest.TestCase):
         self.assertEqual(bob_dana["wins"], 1)
 
     def test_opponent_network_counts_cross_side_games_and_wins(self):
-        rows = _build_opponent_network(_sample_games())
+        rows = build_opponent_network(_sample_games())
 
         alice_bob = _row_for(rows, 1, 2)
         chloe_dana = _row_for(rows, 3, 4)
@@ -30,7 +42,7 @@ class WebNetworkRelationshipTests(unittest.TestCase):
         self.assertEqual(chloe_dana["wins_by_player"], {"3": 0, "4": 1})
 
     def test_opponent_network_counts_draws_without_wins(self):
-        rows = _build_opponent_network([_game(
+        rows = build_opponent_network([_game(
             red_team=[_player(1, "Alice"), _player(4, "Dana")],
             blue_team=[_player(2, "Bob"), _player(3, "Chloe")],
             red_score=5,

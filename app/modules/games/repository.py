@@ -3,29 +3,10 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from psycopg2.pool import SimpleConnectionPool
-
 from app.modules.seasons.repository import SeasonalEloRepositoryMixin
 
 
 class Repository(SeasonalEloRepositoryMixin):
-    def __init__(self, db_pool: SimpleConnectionPool):
-        super().__init__(db_pool)
-
-    def acquire_advisory_lock(self, lock_id: int = 42) -> None:
-        cursor = self.cursor()
-        try:
-            cursor.execute("SELECT pg_advisory_lock(%s)", (lock_id,))
-        finally:
-            cursor.close()
-
-    def release_advisory_lock(self, lock_id: int = 42) -> None:
-        cursor = self.cursor()
-        try:
-            cursor.execute("SELECT pg_advisory_unlock(%s)", (lock_id,))
-        finally:
-            cursor.close()
-
     def insert_user_message(self, message: str) -> int:
         cursor = self.cursor()
         try:

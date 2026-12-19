@@ -30,7 +30,6 @@ RUN uv sync --frozen --no-dev --no-install-project
 
 COPY . .
 COPY --from=web-build /app/app/web/dist ./app/web/dist
-RUN uv sync --frozen --no-dev --no-install-project
 RUN chmod +x /app/docker/entrypoint.sh
 
 EXPOSE 5000

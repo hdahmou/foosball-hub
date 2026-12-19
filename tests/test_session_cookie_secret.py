@@ -1,7 +1,7 @@
 import os
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import jwt
 from fastapi import FastAPI
@@ -19,7 +19,7 @@ from app.web_ui.security import (
 
 
 COOKIE_SECRET = "cookie-test-key-" * 4
-APP_SECRET = "0123456789abcdef" * 2
+OTHER_SECRET = "0123456789abcdef" * 2
 
 
 class SessionCookieSecretTests(unittest.TestCase):
@@ -28,9 +28,11 @@ class SessionCookieSecretTests(unittest.TestCase):
         app.include_router(web_router)
         app.include_router(admin_router)
         app.state.settings = SimpleNamespace(cookie_secret_key=COOKIE_SECRET)
-        app.state.db_pool = object()
+        app.state.db_pool = Mock()
         self.client = self.enterContext(TestClient(app))
         self.repository = self.enterContext(patch("app.web_ui.security.PlayerRepository")).return_value
+        self.repository.__enter__.return_value = self.repository
+        self.repository.__exit__.side_effect = lambda *_: self.repository.close()
         self.user = {"id": 7, "username": "Alice", "is_competitive": False, "is_admin": False}
         self.repository.get_player_profile_meta.return_value = self.user
 
@@ -51,7 +53,7 @@ class SessionCookieSecretTests(unittest.TestCase):
             "empty": "",
             "malformed": "not-a-session-token",
             "tampered": token + "x",
-            "wrong secret": create_session_token(7, APP_SECRET),
+            "wrong secret": create_session_token(7, OTHER_SECRET),
             "wrong algorithm": jwt.encode(claims, COOKIE_SECRET, algorithm="HS512"),
         }
         for name, value in invalid_tokens.items():
@@ -129,9 +131,8 @@ class SessionCookieSecretTests(unittest.TestCase):
         self.repository.close.assert_called_once_with()
 
     def test_login_and_logout_use_consistent_cookie_attributes(self):
-        service = self.enterContext(patch("app.web_ui.router.PlayerService"))
-        service.return_value.login.return_value = self.user
-        self.enterContext(patch("app.web_ui.router._best_effort_server_event"))
+        self.enterContext(patch("app.web_ui.router.PlayerService.login", return_value=self.user))
+        self.enterContext(patch("app.web_ui.router.log_server_event"))
         for scheme, forwarded, secure in (("http", "http", False), ("https", "http", True), ("http", "https", True)):
             with self.subTest(scheme=scheme, forwarded=forwarded):
                 base = f"{scheme}://testserver/web"
@@ -149,8 +150,10 @@ class SessionCookieSecretTests(unittest.TestCase):
 
     def test_competitive_update_does_not_reissue_cookie(self):
         self.client.cookies.set(SESSION_COOKIE_NAME, create_session_token(7, COOKIE_SECRET))
-        with patch("app.web_ui.router.PlayerService") as service:
-            service.return_value.get_player_current_elo.return_value = 1100
+        with (
+            patch("app.web_ui.router.PlayerService.update_competitive_status"),
+            patch("app.web_ui.presenters.PlayerService.get_player_current_elo", return_value=1100),
+        ):
             response = self.client.put("/web/account/competitive", json={"is_competitive": True})
 
         self.assertEqual(response.status_code, 200)
@@ -181,13 +184,22 @@ class CookieSecretSettingsTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "COOKIE_SECRET_KEY"):
                 get_settings()
 
-    def test_cookie_secret_key_must_differ_from_app_client_secret_key(self):
+    def test_short_cookie_secret_key_fails_configuration(self):
         env = _required_env()
-        env["COOKIE_SECRET_KEY"] = env["APP_CLIENT_SECRET_KEY"]
+        env["COOKIE_SECRET_KEY"] = "x" * 31
 
         with patch.dict(os.environ, env, clear=True):
-            with self.assertRaisesRegex(RuntimeError, "different"):
+            with self.assertRaisesRegex(RuntimeError, "32 bytes"):
                 get_settings()
+
+    def test_exact_32_byte_cookie_secret_key_is_accepted(self):
+        env = _required_env()
+        env["COOKIE_SECRET_KEY"] = "x" * 32
+
+        with patch.dict(os.environ, env, clear=True):
+            settings = get_settings()
+
+        self.assertEqual(settings.cookie_secret_key, "x" * 32)
 
     def test_missing_contact_email_fails_configuration(self):
         env = _required_env()
@@ -205,7 +217,6 @@ def _required_env():
         "DB_PASSWORD": "password",
         "DB_HOST": "localhost",
         "DB_PORT": "5432",
-        "APP_CLIENT_SECRET_KEY": APP_SECRET,
         "COOKIE_SECRET_KEY": COOKIE_SECRET,
         "ADMIN_TOKEN": "admin-token",
         "CONTACT_EMAIL": "admin@example.test",

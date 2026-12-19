@@ -3,7 +3,7 @@ from pydantic import ValidationError
 
 from app.modules.games.action_catalog import ActionCatalog, ActionType
 from app.modules.games.errors import InvalidMessageError
-from app.web_ui.router import StandardGameRequest, _standard_game_to_live_game
+from app.web_ui.schemas import StandardGameRequest
 
 
 class WebStandardGameFormatTests(unittest.TestCase):
@@ -22,7 +22,7 @@ class WebStandardGameFormatTests(unittest.TestCase):
             ],
         )
 
-        live = _standard_game_to_live_game(request)
+        live = request.to_live_game()
 
         self.assertEqual(live.red_attack_id, 12)
         self.assertEqual(live.red_defense_id, 7)
@@ -44,7 +44,7 @@ class WebStandardGameFormatTests(unittest.TestCase):
             },
             actions=[{"type": "goal", "side": "red", "offset_seconds": 10}],
         )
-        live = _standard_game_to_live_game(request)
+        live = request.to_live_game()
         catalog = ActionCatalog([ActionType(id=2, name="goal", actor_impact=1, other_impact=0)])
 
         with self.assertRaisesRegex(InvalidMessageError, "Scoring actions require a position"):

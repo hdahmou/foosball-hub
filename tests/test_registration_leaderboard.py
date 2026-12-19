@@ -1,12 +1,12 @@
 import unittest
 
 from app.modules.games.service import Service
-from app.web_ui.router import _build_registration_leaderboard
+from app.web_ui.analytics import build_registration_leaderboard
 
 
 class RegistrationLeaderboardTests(unittest.TestCase):
     def test_registration_leaderboard_counts_signed_in_registrants(self):
-        rows = _build_registration_leaderboard([
+        rows = build_registration_leaderboard([
             {"registered_by": {"id": 2, "username": "Bob", "is_competitive": True}},
             {"registered_by": {"id": 1, "username": "Alice", "is_competitive": False}},
             {"registered_by": {"id": 2, "username": "Bob", "is_competitive": True}},

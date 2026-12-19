@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timedelta
 
 from app.modules.players.service import Service as PlayerService
-from app.web_ui.router import _build_player_contributions
+from app.web_ui.analytics import build_player_contributions
 
 
 class RoleMetricResponseTests(unittest.TestCase):
@@ -64,7 +64,7 @@ class RoleMetricResponseTests(unittest.TestCase):
             ),
         ]
 
-        rows = _build_player_contributions(games)
+        rows = build_player_contributions(games)
         alice = next(row for row in rows if row["player_id"] == 1)
 
         self.assertNotIn("attack_share", alice)

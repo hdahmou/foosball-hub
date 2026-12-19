@@ -1,18 +1,18 @@
 from __future__ import annotations
 
 from datetime import datetime
+from math import log
 from typing import Any, Protocol
 
-import numpy as np
 
-
-y = np.linspace(0.001, 0.999, num=10)
-vect = np.log(y / (1 - y)) / 7
-vect = np.append(vect, [1.5, 1.8, 2.1])
+# Score margins 1–10 follow a logit curve. Larger margins use fixed weights.
+_STEP = (0.999 - 0.001) / 9
+_PROBABILITIES = [0.001 + i * _STEP for i in range(10)]
+vect = [log(p / (1 - p)) / 7 for p in _PROBABILITIES] + [1.5, 1.8, 2.1]
 
 
 def win_proba(D, A=400, B=10):
-    return 1 / (1 + np.pow(B, (-D / A)))
+    return 1 / (1 + B ** (-D / A))
 
 
 def compute_new_elo(
@@ -30,9 +30,9 @@ def compute_new_elo(
     elo_team = (player_elo + teammate_elo) / 2
     elo_op_team = (opponent1_elo + opponent2_elo) / 2
     elo_diff = elo_team - elo_op_team
-    W = int(team_score - opponent_score > 0)
-    Wdiff = 13 if abs(team_score - opponent_score) > 13 else abs(team_score - opponent_score)
-    elo_gain = K * (W - win_proba(elo_diff, A=A, B=B)) * (1 + (beta * vect[abs(Wdiff) - 1]))
+    won = int(team_score > opponent_score)
+    margin = min(abs(team_score - opponent_score), len(vect))
+    elo_gain = K * (won - win_proba(elo_diff, A=A, B=B)) * (1 + beta * vect[margin - 1])
 
     if player_elo > 1200:
         bonus = 0
@@ -44,7 +44,7 @@ def compute_new_elo(
         bonus = 10
 
     if elo_gain + bonus < 0 and player_elo < 1050:
-        return player_elo + 0
+        return float(player_elo)
 
     return player_elo + elo_gain + bonus
 
@@ -122,7 +122,6 @@ def build_updated_elo_scores(
                     score,
                     opponent_score,
                 )
-                new_elo = float(new_elo)
                 updated_elo_scores[player_games[player_id]] = new_elo
                 player_current_elo[player_id] = new_elo
 

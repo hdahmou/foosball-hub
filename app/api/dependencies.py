@@ -1,6 +1,6 @@
 from fastapi import Depends, HTTPException, Request, Security, status
 from fastapi.security import APIKeyHeader, HTTPBasic, HTTPBasicCredentials
-from psycopg2.pool import SimpleConnectionPool
+from psycopg2.pool import ThreadedConnectionPool
 
 from app.core.config import Settings, get_settings as load_settings
 from app.modules.games.action_catalog import ActionCatalog
@@ -15,7 +15,7 @@ admin_token_header = APIKeyHeader(
 docs_basic_auth = HTTPBasic(auto_error=False)
 
 
-def get_db_pool(request: Request) -> SimpleConnectionPool:
+def get_db_pool(request: Request) -> ThreadedConnectionPool:
     db_pool = getattr(request.app.state, "db_pool", None)
     if db_pool is None:
         raise HTTPException(

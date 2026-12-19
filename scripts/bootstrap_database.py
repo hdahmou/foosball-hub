@@ -12,11 +12,11 @@ from psycopg2.extensions import connection as PsycopgConnection
 from app.core.config import get_settings
 
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger("bootstrap_database")
 
 DEFAULT_SCHEMA_SQL = "/app/database/sql_db_creation.sql"
 DEFAULT_BOOTSTRAP_DATA_SQL = "/app/database/bootstrap_data.sql"
+MIGRATION_LOCK_ID = 43
 CONNECT_RETRIES = int(os.getenv("DB_BOOTSTRAP_RETRIES", "60"))
 CONNECT_DELAY_SECONDS = float(os.getenv("DB_BOOTSTRAP_RETRY_SECONDS", "2"))
 
@@ -67,6 +67,56 @@ def _restore_bootstrap_data(conn: PsycopgConnection) -> None:
     conn.commit()
 
 
+def _migrations_dir() -> Path:
+    configured = os.getenv("MIGRATIONS_DIR")
+    if configured:
+        return Path(configured)
+    schema_path = Path(os.getenv("SCHEMA_SQL", DEFAULT_SCHEMA_SQL))
+    return schema_path.parent / "migrations"
+
+
+def _apply_migrations(conn: PsycopgConnection, migrations_dir: Path | None = None) -> list[str]:
+    directory = migrations_dir or _migrations_dir()
+    if not directory.is_dir():
+        logger.info("No migrations directory found at %s", directory)
+        return []
+
+    migration_files = sorted(directory.glob("*.sql"))
+    if not migration_files:
+        return []
+
+    applied_now: list[str] = []
+    with conn.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s)", (MIGRATION_LOCK_ID,))
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS public.schema_migration (
+                filename text PRIMARY KEY,
+                applied_at timestamp with time zone NOT NULL DEFAULT now()
+            )
+            """
+        )
+        cursor.execute("SELECT filename FROM public.schema_migration")
+        already_applied = {str(row[0]) for row in cursor.fetchall()}
+
+        for migration_path in migration_files:
+            if migration_path.name in already_applied:
+                continue
+
+            sql = _read_executable_sql(migration_path).strip()
+            logger.info("Applying database migration %s", migration_path.name)
+            if sql:
+                cursor.execute(sql)
+            cursor.execute(
+                "INSERT INTO public.schema_migration (filename) VALUES (%s)",
+                (migration_path.name,),
+            )
+            applied_now.append(migration_path.name)
+
+    conn.commit()
+    return applied_now
+
+
 def _assert_active_admin_exists(conn: PsycopgConnection) -> None:
     with conn.cursor() as cursor:
         cursor.execute("SELECT COUNT(*) FROM public.player WHERE is_active AND is_admin")
@@ -81,6 +131,7 @@ def main() -> int:
     conn = _connect_with_retries()
     try:
         _restore_bootstrap_data(conn)
+        _apply_migrations(conn)
         _assert_active_admin_exists(conn)
         return 0
     except Exception:
@@ -92,4 +143,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
     sys.exit(main())

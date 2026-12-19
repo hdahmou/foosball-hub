@@ -3,13 +3,14 @@ from __future__ import annotations
 from fractions import Fraction
 from typing import Any
 
-from psycopg2.pool import SimpleConnectionPool
+from psycopg2.extensions import connection
+from psycopg2.pool import ThreadedConnectionPool
 
+from app.db.service import BaseService
 from app.modules.players.auth import (
     BCRYPT_MAX_PASSWORD_BYTES,
-    get_init_password,
+    generate_reset_password,
     hash_password,
-    hash_password_bytes,
     is_password_supported_by_bcrypt,
     verify_password,
 )
@@ -31,12 +32,14 @@ def _display_username(row: dict[str, Any], username_key: str, active_key: str) -
     return str(row.get(username_key) or "") if bool(row.get(active_key, True)) else REDACTED_PLAYER_NAME
 
 
-class Service:
-    def __init__(self, db_pool: SimpleConnectionPool):
-        self.repository = Repository(db_pool)
-
-    def close(self) -> None:
-        self.repository.close()
+class Service(BaseService[Repository]):
+    def __init__(
+        self,
+        db_pool: ThreadedConnectionPool | None = None,
+        *,
+        conn: connection | None = None,
+    ) -> None:
+        self.repository = Repository(db_pool, conn=conn)
 
     def get_players(self) -> list[dict[str, Any]]:
         return self.repository.get_players()
@@ -139,38 +142,27 @@ class Service:
             self.repository.rollback()
             raise exc
 
-    def get_qr_id(self, player_id: int, secret_key: str) -> dict[str, str]:
-        _, init_password = self._get_player_init_password(player_id, secret_key)
-        return {"qr_id": init_password.decode("ascii")}
+    def reset_password(self, player_id: int) -> dict[str, str]:
+        username = self.repository.get_username_by_id(player_id)
+        if username is None:
+            raise NotFoundError("User not found")
 
-    def reset_password(self, player_id: int, secret_key: str) -> dict[str, str]:
-        username, init_password = self._get_player_init_password(player_id, secret_key)
-        if not is_password_supported_by_bcrypt(init_password):
-            raise ValidationError(
-                f"Generated reset password cannot be longer than {BCRYPT_MAX_PASSWORD_BYTES} bytes"
-            )
-
+        new_password = generate_reset_password()
         try:
             updated = self.repository.update_password_hash(
                 player_id,
-                hash_password_bytes(init_password),
+                hash_password(new_password),
             )
             if not updated:
                 raise NotFoundError("User not found")
             self.repository.commit()
             return {
                 "username": username,
-                "qr_code_content": init_password.decode("ascii"),
+                "qr_code_content": new_password,
             }
         except Exception as exc:
             self.repository.rollback()
             raise exc
-
-    def _get_player_init_password(self, player_id: int, secret_key: str) -> tuple[str, bytes]:
-        username = self.repository.get_username_by_id(player_id)
-        if username is None:
-            raise NotFoundError("User not found")
-        return username, get_init_password(player_id, username, secret_key)
 
     def _validate_new_password(self, password: str) -> None:
         if not is_password_supported_by_bcrypt(password):

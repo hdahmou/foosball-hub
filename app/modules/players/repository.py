@@ -2,15 +2,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from psycopg2.pool import SimpleConnectionPool
-
 from app.modules.seasons.repository import SeasonRepositoryMixin
 
 
 class Repository(SeasonRepositoryMixin):
-    def __init__(self, db_pool: SimpleConnectionPool):
-        super().__init__(db_pool)
-
     def get_player_profile_meta(self, player_id: int) -> dict[str, Any] | None:
         cursor = self.dict_cursor()
         try:

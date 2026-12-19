@@ -41,10 +41,6 @@ export function toast(message, type = "info", timeout = 4200) {
   }, timeout);
 }
 
-export function markRouteReady() {
-  document.body.dataset.routeReady = "true";
-}
-
 export function refreshFocusableState() {
   $$('[disabled]').forEach((element) => element.setAttribute('aria-disabled', 'true'));
   $$('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled])')

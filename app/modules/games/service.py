@@ -2,8 +2,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from psycopg2.pool import SimpleConnectionPool
+from psycopg2.extensions import connection
+from psycopg2.pool import ThreadedConnectionPool
 
+from app.db.service import BaseService
 from app.modules.games.action_catalog import ActionCatalog
 from app.modules.games.elo import build_updated_elo_scores
 from app.modules.games.errors import InvalidMessageError, NotFoundError
@@ -24,21 +26,20 @@ def _display_username(
     return str(player.get(username_key) or "") if bool(player.get(active_key, True)) else REDACTED_PLAYER_NAME
 
 
-class Service:
-    def __init__(self, db_pool: SimpleConnectionPool, action_catalog: ActionCatalog | None = None):
-        self.repository = Repository(db_pool)
+class Service(BaseService[Repository]):
+    def __init__(
+        self,
+        db_pool: ThreadedConnectionPool | None = None,
+        action_catalog: ActionCatalog | None = None,
+        *,
+        conn: connection | None = None,
+    ) -> None:
+        self.repository = Repository(db_pool, conn=conn)
         self.action_catalog = action_catalog
 
-    def close(self) -> None:
-        self.repository.close()
-
     def add_game(self, b64_message: str, registered_by_player_id: int | None = None) -> int:
-        lock_acquired = False
-
         try:
             self.repository.acquire_advisory_lock()
-            lock_acquired = True
-
             message_id = self.repository.insert_user_message(b64_message)
             parsed_game = parse_game_string(b64_message=b64_message)
             game_actions = parsed_game["game_actions"]
@@ -96,18 +97,10 @@ class Service:
             )
             self.repository.update_player_game_elo_scores(updated_elo_scores)
             self.repository.commit()
-
             return game_id
         except Exception:
             self.repository.rollback()
             raise
-        finally:
-            if lock_acquired:
-                try:
-                    self.repository.release_advisory_lock()
-                    self.repository.commit()
-                except Exception:
-                    self.repository.rollback()
 
     def _require_action_catalog(self) -> ActionCatalog:
         if self.action_catalog is None:
@@ -115,11 +108,12 @@ class Service:
         return self.action_catalog
 
     def delete_game(self, game_id: int) -> None:
-        game_context = self.repository.get_game_context(game_id)
-        if game_context is None:
-            raise NotFoundError("Game not found")
-
         try:
+            self.repository.acquire_advisory_lock()
+            game_context = self.repository.get_game_context(game_id)
+            if game_context is None:
+                raise NotFoundError("Game not found")
+
             self.repository.unlink_messages_for_game(game_id)
             self.repository.delete_game(game_id)
             updated_elo_scores = build_updated_elo_scores(

@@ -3,30 +3,30 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Any
 
-from psycopg2.pool import SimpleConnectionPool
+from psycopg2.extensions import connection
+from psycopg2.pool import ThreadedConnectionPool
 
+from app.db.service import BaseService
 from app.modules.games.elo import build_updated_elo_scores
 from app.modules.seasons.errors import ValidationError
 from app.modules.seasons.repository import Repository
 
 
-class Service:
-    def __init__(self, db_pool: SimpleConnectionPool):
-        self.repository = Repository(db_pool)
-
-    def close(self) -> None:
-        self.repository.close()
+class Service(BaseService[Repository]):
+    def __init__(
+        self,
+        db_pool: ThreadedConnectionPool | None = None,
+        *,
+        conn: connection | None = None,
+    ) -> None:
+        self.repository = Repository(db_pool, conn=conn)
 
     def list_seasons(self) -> list[dict[str, Any]]:
         return self.repository.list_seasons()
 
     def create_season(self, start_date: date) -> dict[str, Any]:
-        lock_acquired = False
-
         try:
             self.repository.acquire_advisory_lock()
-            lock_acquired = True
-
             latest_season = self.repository.get_latest_season()
             if latest_season is not None and start_date <= latest_season["start_date"]:
                 raise ValidationError(
@@ -57,16 +57,7 @@ class Service:
                 self.repository.update_player_game_elo_scores(updated_elo_scores)
 
             self.repository.commit()
-
-
             return created_season
         except Exception:
             self.repository.rollback()
             raise
-        finally:
-            if lock_acquired:
-                try:
-                    self.repository.release_advisory_lock()
-                    self.repository.commit()
-                except Exception:
-                    self.repository.rollback()

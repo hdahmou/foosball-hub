@@ -47,6 +47,7 @@ create table public.game (
     constraint game_fk_game_type_fkey foreign KEY (fk_game_type) references game_type (id),
     constraint game_fk_registered_by_player_fkey foreign KEY (fk_registered_by_player) references player (id) on delete set null
 ) TABLESPACE pg_default;
+CREATE INDEX IF NOT EXISTS idx_game_season_start_time ON public.game (fk_season, start_time);
 
 
 create type public.side AS ENUM ('red', 'blue');
@@ -64,6 +65,8 @@ create table public.player_game (
     constraint player_game_fk_game_fkey foreign KEY (fk_game) references game (id) on update CASCADE on delete CASCADE,
     constraint player_game_position_fk_player_fkey foreign KEY (fk_player) references player (id) on update CASCADE
 ) TABLESPACE pg_default;
+CREATE INDEX IF NOT EXISTS idx_player_game_game ON public.player_game (fk_game);
+CREATE INDEX IF NOT EXISTS idx_player_game_player ON public.player_game (fk_player);
 
 
 create table public.action_type (
@@ -90,6 +93,7 @@ create table public.action (
     constraint valid_time check ((offset_time >= 0))
 ) TABLESPACE pg_default;
 create index IF not exists idx_action_type on public.action using btree (fk_action_type) TABLESPACE pg_default;
+CREATE INDEX IF NOT EXISTS idx_action_player_game ON public.action (fk_player_game);
 
 
 create table public.user_message_history (

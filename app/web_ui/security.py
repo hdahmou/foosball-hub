@@ -6,7 +6,7 @@ from typing import Any
 import jwt
 from fastapi import Depends, HTTPException, Request, Response, status
 from fastapi.security import APIKeyCookie
-from psycopg2.pool import SimpleConnectionPool
+from psycopg2.pool import ThreadedConnectionPool
 
 from app.api.dependencies import get_db_pool, get_settings
 from app.core.config import Settings
@@ -79,7 +79,7 @@ def optional_web_user(
     response: Response,
     token: str | None = Depends(session_cookie),
     settings: Settings = Depends(get_settings),
-    db_pool: SimpleConnectionPool = Depends(get_db_pool),
+    db_pool: ThreadedConnectionPool = Depends(get_db_pool),
 ) -> dict[str, Any] | None:
     # APIKeyCookie returns None for both missing and empty cookies. Clear empty ones.
     if token is None and SESSION_COOKIE_NAME not in request.cookies:
@@ -88,11 +88,8 @@ def optional_web_user(
     player_id = parse_session_token(token, settings.cookie_secret_key) if token else None
     user = None
     if player_id is not None:
-        repository = PlayerRepository(db_pool)
-        try:
+        with PlayerRepository(db_pool) as repository:
             user = repository.get_player_profile_meta(player_id)
-        finally:
-            repository.close()
 
     if user is None:
         clear_session_cookie(request, response)

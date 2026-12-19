@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from fastapi import HTTPException, Request, Response
 
@@ -62,18 +62,13 @@ class AdminPlayerDeleteRouteTests(unittest.TestCase):
     def test_self_delete_returns_unauthenticated_session_and_clears_cookie(self):
         response = Response()
 
-        with patch("app.admin.router.PlayerService", return_value=_RoutePlayerService({
-            "id": 7,
-            "username": "Alice",
-            "is_admin": True,
-            "is_self": True,
-        })):
+        with patch.object(Service, "deactivate_player", return_value={"is_self": True}):
             result = delete_player(
                 player_id=7,
                 request=Request({"type": "http", "path": "/", "headers": [(b"x-forwarded-proto", b"https")]}),
                 response=response,
                 user={"id": 7, "username": "Alice", "is_admin": True, "is_competitive": False},
-                db_pool=object(),
+                db_pool=Mock(),
             )
 
         self.assertTrue(result["self_deleted"])
@@ -82,16 +77,15 @@ class AdminPlayerDeleteRouteTests(unittest.TestCase):
         self.assertIn("Secure", response.headers["set-cookie"])
 
     def test_delete_validation_error_maps_to_bad_request(self):
-        with patch("app.admin.router.PlayerService", return_value=_RoutePlayerService(
-            error=ValidationError("At least one admin account is required")
-        )):
+        error = ValidationError("At least one admin account is required")
+        with patch.object(Service, "deactivate_player", side_effect=error):
             with self.assertRaises(HTTPException) as context:
                 delete_player(
                     player_id=7,
                     request=Request({"type": "http", "path": "/", "headers": []}),
                     response=Response(),
                     user={"id": 2, "username": "Admin", "is_admin": True, "is_competitive": False},
-                    db_pool=object(),
+                    db_pool=Mock(),
                 )
 
         self.assertEqual(context.exception.status_code, 400)
@@ -121,21 +115,6 @@ class _DeactivationRepository:
 
     def rollback(self):
         self.rollbacks += 1
-
-
-class _RoutePlayerService:
-    def __init__(self, result=None, error=None):
-        self.result = result
-        self.error = error
-        self.closed = False
-
-    def deactivate_player(self, player_id, *, actor_player_id=None):
-        if self.error:
-            raise self.error
-        return self.result
-
-    def close(self):
-        self.closed = True
 
 
 if __name__ == "__main__":

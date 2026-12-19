@@ -5,8 +5,9 @@ from types import MappingProxyType
 from typing import Any, Mapping
 
 import psycopg2.extras
-from psycopg2.pool import SimpleConnectionPool
+from psycopg2.pool import ThreadedConnectionPool
 
+from app.db.pool import db_connection
 from app.modules.games.encoder import (
     MAX_TWO_DIGIT_VALUE,
     MIN_COMPLETED_SCORE,
@@ -126,11 +127,11 @@ class ActionCatalog:
         return {"action_types": [action_type.to_web_dict() for action_type in self.ordered]}
 
 
-def load_action_catalog(db_pool: SimpleConnectionPool) -> ActionCatalog:
-    conn = db_pool.getconn()
-    cursor = None
-    try:
-        cursor = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+def load_action_catalog(db_pool: ThreadedConnectionPool) -> ActionCatalog:
+    with (
+        db_connection(db_pool) as conn,
+        conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cursor,
+    ):
         cursor.execute(
             """
             SELECT id, name, actor_team_score_impact, other_team_score_impact
@@ -147,10 +148,6 @@ def load_action_catalog(db_pool: SimpleConnectionPool) -> ActionCatalog:
             )
             for row in cursor.fetchall()
         ]
-    finally:
-        if cursor is not None:
-            cursor.close()
-        db_pool.putconn(conn)
 
     catalog = ActionCatalog(action_types)
     _assert_compact_mapping_matches_catalog(catalog)

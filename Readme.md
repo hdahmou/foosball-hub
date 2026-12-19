@@ -92,11 +92,12 @@ docker compose exec -T db pg_dump \
   --rows-per-insert=100 \
   --exclude-table-data=public.action_type \
   --exclude-table-data=public.game_type \
+  --exclude-table-data=public.schema_migration \
   -U foosball foosball \
   > database/bootstrap_data.sql
 ```
 
-Keep `database/sql_db_creation.sql` as the schema source. It already seeds `action_type` and `game_type`, so those lookup rows are excluded from `bootstrap_data.sql`.
+Keep `database/sql_db_creation.sql` as the schema source. It already seeds `action_type` and `game_type`, so those lookup rows (along with `schema_migration` records) are excluded from `bootstrap_data.sql`. Any pending SQL files in `database/migrations/` are applied automatically on app startup.
 
 ## Useful Commands
 

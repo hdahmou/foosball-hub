@@ -1,16 +1,15 @@
 from __future__ import annotations
 
-import hashlib
-import hmac
 import logging
 import math
 from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import Request
-from psycopg2.pool import SimpleConnectionPool
+from psycopg2.extensions import connection
+from psycopg2.pool import ThreadedConnectionPool
 
-from app.core.config import Settings
+from app.db.service import BaseService
 from app.modules.logs.repository import Repository
 from app.modules.logs.schemas import TelemetryBatchRequest, TelemetryEventRequest
 
@@ -96,12 +95,14 @@ MAX_NESTING_DEPTH = 3
 logger = logging.getLogger(__name__)
 
 
-class Service:
-    def __init__(self, db_pool: SimpleConnectionPool):
-        self.repository = Repository(db_pool)
-
-    def close(self) -> None:
-        self.repository.close()
+class Service(BaseService[Repository]):
+    def __init__(
+        self,
+        db_pool: ThreadedConnectionPool | None = None,
+        *,
+        conn: connection | None = None,
+    ) -> None:
+        self.repository = Repository(db_pool, conn=conn)
 
     def log_telemetry_batch(
         self,
@@ -109,7 +110,6 @@ class Service:
         *,
         user: dict[str, Any] | None,
         request: Request,
-        settings: Settings,
     ) -> int:
         client = batch.client
         player_id = _safe_player_id(user)
@@ -137,7 +137,32 @@ class Service:
                 }
             )
 
-        return self.repository.log_telemetry_events(rows)
+        try:
+            return self.repository.log_telemetry_events(rows)
+        except Exception:
+            self.repository.rollback()
+            raise
+
+
+def log_server_event(
+    *,
+    db_pool: ThreadedConnectionPool,
+    request: Request,
+    user: dict[str, Any] | None,
+    name: str,
+    properties: dict[str, Any] | None = None,
+) -> None:
+    """Keep telemetry failures from blocking a login or private data request."""
+    try:
+        event = TelemetryEventRequest(name=name, route=request.url.path, properties=properties or {})
+        with Service(db_pool) as logs:
+            logs.log_telemetry_batch(
+                TelemetryBatchRequest(events=[event]),
+                user=user,
+                request=request,
+            )
+    except Exception:
+        logger.exception("Failed to record server telemetry event %s", name)
 
 
 def _safe_player_id(user: dict[str, Any] | None) -> int | None:
@@ -162,19 +187,6 @@ def _bounded(value: Any, max_length: int) -> str | None:
     if not text:
         return None
     return text[:max_length]
-
-
-def _client_ip(request: Request) -> str | None:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",", 1)[0].strip() or None
-    return request.client.host if request.client else None
-
-
-def _hash_ip(ip: str | None, secret: str) -> str | None:
-    if not ip:
-        return None
-    return hmac.new(secret.encode("utf-8"), ip.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def _sanitize_key(key: Any) -> str:

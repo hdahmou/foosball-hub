@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any
 
-from psycopg2.pool import SimpleConnectionPool
+import psycopg2.extras
 
 from app.db.repository import BaseRepository
 from app.modules.seasons.errors import NoSeasonError, NotFoundError
@@ -42,6 +42,13 @@ class SeasonRepositoryMixin(BaseRepository):
 
 
 class SeasonalEloRepositoryMixin(SeasonRepositoryMixin):
+    def acquire_advisory_lock(self, lock_id: int = 42) -> None:
+        cursor = self.cursor()
+        try:
+            cursor.execute("SELECT pg_advisory_xact_lock(%s)", (lock_id,))
+        finally:
+            cursor.close()
+
     def list_elo_history_rows(
         self,
         from_datetime: datetime,
@@ -98,13 +105,22 @@ class SeasonalEloRepositoryMixin(SeasonRepositoryMixin):
             cursor.close()
 
     def update_player_game_elo_scores(self, updated_elo_scores: dict[int, float]) -> None:
-        cursor = self.dict_cursor()
+        if not updated_elo_scores:
+            return
+
+        cursor = self.cursor()
         try:
-            for player_game_id, new_elo in updated_elo_scores.items():
-                cursor.execute(
-                    "UPDATE player_game SET elo_score = %s WHERE id = %s",
-                    (new_elo, player_game_id),
-                )
+            psycopg2.extras.execute_values(
+                cursor,
+                """
+                UPDATE player_game AS pg
+                SET elo_score = v.elo_score
+                FROM (VALUES %s) AS v(id, elo_score)
+                WHERE pg.id = v.id
+                """,
+                updated_elo_scores.items(),
+                page_size=len(updated_elo_scores),
+            )
         finally:
             cursor.close()
 
@@ -135,23 +151,6 @@ def season_contains_datetime(season: dict[str, Any], value: datetime) -> bool:
 
 
 class Repository(SeasonalEloRepositoryMixin):
-    def __init__(self, db_pool: SimpleConnectionPool):
-        super().__init__(db_pool)
-
-    def acquire_advisory_lock(self, lock_id: int = 42) -> None:
-        cursor = self.cursor()
-        try:
-            cursor.execute("SELECT pg_advisory_lock(%s)", (lock_id,))
-        finally:
-            cursor.close()
-
-    def release_advisory_lock(self, lock_id: int = 42) -> None:
-        cursor = self.cursor()
-        try:
-            cursor.execute("SELECT pg_advisory_unlock(%s)", (lock_id,))
-        finally:
-            cursor.close()
-
     def list_seasons(self) -> list[dict[str, Any]]:
         cursor = self.dict_cursor()
         try:

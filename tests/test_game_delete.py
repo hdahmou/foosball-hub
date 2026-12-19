@@ -3,6 +3,7 @@ from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
+from app.modules.games.errors import NotFoundError
 from app.modules.games.repository import Repository
 from app.modules.games.service import Service
 
@@ -24,7 +25,7 @@ class GameDeleteTests(unittest.TestCase):
         self.assertEqual(cursor.calls[1][1], (75,))
         self.assertTrue(cursor.closed)
 
-    def test_service_unlinks_messages_before_deleting_game(self):
+    def test_service_locks_before_lookup_and_unlinks_messages_before_deleting_game(self):
         service = Service.__new__(Service)
         repository = _FakeDeleteRepository()
         service.repository = repository
@@ -35,6 +36,7 @@ class GameDeleteTests(unittest.TestCase):
         self.assertEqual(
             repository.events,
             [
+                ("lock",),
                 ("get_context", 75),
                 ("unlink_messages", 75),
                 ("delete_game", 75),
@@ -42,6 +44,17 @@ class GameDeleteTests(unittest.TestCase):
                 ("commit",),
             ],
         )
+
+    def test_missing_game_rolls_back_locked_transaction(self):
+        service = Service.__new__(Service)
+        repository = _FakeDeleteRepository()
+        repository.game_context = None
+        service.repository = repository
+
+        with self.assertRaises(NotFoundError):
+            service.delete_game(75)
+
+        self.assertEqual(repository.events, [("lock",), ("get_context", 75), ("rollback",)])
 
     def test_schema_cascades_action_delete_from_player_game(self):
         schema = (Path(__file__).resolve().parents[1] / "database" / "sql_db_creation.sql").read_text()
@@ -67,10 +80,14 @@ class _RecordingCursor:
 class _FakeDeleteRepository:
     def __init__(self):
         self.events = []
+        self.game_context = {"fk_season": 4, "start_time": datetime(2026, 5, 1, 12, 0)}
+
+    def acquire_advisory_lock(self):
+        self.events.append(("lock",))
 
     def get_game_context(self, game_id):
         self.events.append(("get_context", game_id))
-        return {"fk_season": 4, "start_time": datetime(2026, 5, 1, 12, 0)}
+        return self.game_context
 
     def unlink_messages_for_game(self, game_id):
         self.events.append(("unlink_messages", game_id))

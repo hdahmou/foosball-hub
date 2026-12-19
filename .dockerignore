@@ -1,10 +1,12 @@
 .git
+.env
 .venv
 .uv-cache
 __pycache__
 *.pyc
 .pytest_cache
 app/web/dist
+backups
 node_modules
 runtime/postgres
 *.zip

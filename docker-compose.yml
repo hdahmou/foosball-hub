@@ -26,7 +26,6 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:-foosball_dev_password}
       DB_HOST: db
       DB_PORT: "5432"
-      APP_CLIENT_SECRET_KEY: ${APP_CLIENT_SECRET_KEY:?APP_CLIENT_SECRET_KEY is required}
       COOKIE_SECRET_KEY: ${COOKIE_SECRET_KEY:?COOKIE_SECRET_KEY is required}
       ADMIN_TOKEN: ${ADMIN_TOKEN:?ADMIN_TOKEN is required}
       CONTACT_EMAIL: ${CONTACT_EMAIL:-hicham.dahmou@isc.cnrs.fr}

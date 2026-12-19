@@ -5,14 +5,15 @@ description = "Dockerized FastAPI foosball ranking app"
 requires-python = ">=3.12"
 dependencies = [
     "bcrypt",
-    "fastapi[all]",
-    "gunicorn",
-    "numpy",
+    "fastapi",
     "psycopg2",
-    "pycryptodomex",
     "pyjwt",
+    "python-dotenv",
     "uvicorn",
 ]
+
+[dependency-groups]
+dev = ["httpx"]
 
 [tool.uv]
 package = false

@@ -9,6 +9,8 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+MIN_COOKIE_SECRET_BYTES = 32
+
 
 def _require_env(name: str) -> str:
     value = os.getenv(name)
@@ -24,7 +26,6 @@ class Settings:
     dbpassword: str
     dbhost: str
     dbport: str
-    app_client_secret_key: str
     cookie_secret_key: str
     admin_token: str
     contact_email: str
@@ -48,10 +49,11 @@ class Settings:
 
 
 def get_settings() -> Settings:
-    app_client_secret_key = _require_env("APP_CLIENT_SECRET_KEY")
     cookie_secret_key = _require_env("COOKIE_SECRET_KEY")
-    if secrets.compare_digest(app_client_secret_key, cookie_secret_key):
-        raise RuntimeError("COOKIE_SECRET_KEY must be different from APP_CLIENT_SECRET_KEY")
+    if len(cookie_secret_key.encode("utf-8")) < MIN_COOKIE_SECRET_BYTES:
+        raise RuntimeError(
+            f"COOKIE_SECRET_KEY must be at least {MIN_COOKIE_SECRET_BYTES} bytes long"
+        )
 
     return Settings(
         dbname=_require_env("DB_NAME"),
@@ -59,7 +61,6 @@ def get_settings() -> Settings:
         dbpassword=_require_env("DB_PASSWORD"),
         dbhost=_require_env("DB_HOST"),
         dbport=_require_env("DB_PORT"),
-        app_client_secret_key=app_client_secret_key,
         cookie_secret_key=cookie_secret_key,
         admin_token=_require_env("ADMIN_TOKEN"),
         contact_email=_require_env("CONTACT_EMAIL"),

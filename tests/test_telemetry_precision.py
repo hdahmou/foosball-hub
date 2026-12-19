@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from app.modules.logs.repository import Repository
 from app.modules.logs.schemas import TelemetryBatchRequest, TelemetryEventRequest
@@ -41,7 +41,6 @@ class TelemetryPrecisionTests(unittest.TestCase):
             batch,
             user={"id": 5},
             request=SimpleNamespace(url=SimpleNamespace(path="/web/events")),
-            settings=SimpleNamespace(),
         )
 
         self.assertEqual(accepted, 1)
@@ -56,12 +55,24 @@ class TelemetryPrecisionTests(unittest.TestCase):
         self.assertEqual(row["properties"]["username"], "[redacted]")
         self.assertEqual(row["properties"]["nested"]["password"], "[redacted]")
 
+    def test_failed_telemetry_write_rolls_back_borrowed_connection(self):
+        conn = Mock()
+        batch = TelemetryBatchRequest(events=[TelemetryEventRequest(name="page.view", route="/stats")])
+        with (
+            Service(conn=conn) as service,
+            patch.object(Repository, "log_telemetry_events", side_effect=RuntimeError("insert failed")),
+            self.assertRaisesRegex(RuntimeError, "insert failed"),
+        ):
+            service.log_telemetry_batch(batch, user=None, request=Mock())
+
+        conn.rollback.assert_called_once_with()
+        conn.close.assert_not_called()
+
     def test_repository_inserts_properties_jsonb(self):
         repository = Repository.__new__(Repository)
         cursor = _FakeCursor()
         repository.cursor = lambda: cursor
         repository.commit = lambda: None
-        repository.ensure_telemetry_table = lambda: None
 
         now = datetime(2026, 5, 1, 12, 0, tzinfo=timezone.utc)
         with patch("app.modules.logs.repository.psycopg2.extras.execute_values") as execute_values:
