@@ -1,147 +1,161 @@
-import json
 import os
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from fastapi import HTTPException, Response
+import jwt
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
+from app.admin.router import router as admin_router
 from app.core.config import get_settings
+from app.web_ui.router import router as web_router
 from app.web_ui.security import (
     SESSION_COOKIE_NAME,
     SESSION_MAX_AGE_SECONDS,
-    _b64encode,
-    _sign,
     create_session_token,
-    optional_web_user,
     parse_session_token,
-    require_admin_user,
-    require_web_user,
 )
 
 
-COOKIE_SECRET = "cookie-secret"
-APP_SECRET = "0123456789abcdef"
+COOKIE_SECRET = "cookie-test-key-" * 4
+APP_SECRET = "0123456789abcdef" * 2
 
 
 class SessionCookieSecretTests(unittest.TestCase):
+    def setUp(self):
+        app = FastAPI()
+        app.include_router(web_router)
+        app.include_router(admin_router)
+        app.state.settings = SimpleNamespace(cookie_secret_key=COOKIE_SECRET)
+        app.state.db_pool = object()
+        self.client = self.enterContext(TestClient(app))
+        self.repository = self.enterContext(patch("app.web_ui.security.PlayerRepository")).return_value
+        self.user = {"id": 7, "username": "Alice", "is_competitive": False, "is_admin": False}
+        self.repository.get_player_profile_meta.return_value = self.user
+
     def test_cookie_secret_token_is_accepted(self):
-        token = create_session_token(_user(), COOKIE_SECRET)
+        token = create_session_token(7, COOKIE_SECRET)
+        claims = jwt.decode(token, COOKIE_SECRET, algorithms=["HS256"], issuer="foosball-hub")
 
-        result = parse_session_token(token, COOKIE_SECRET)
+        self.assertEqual(set(claims), {"sub", "iat", "exp", "typ", "iss"})
+        self.assertEqual(claims["sub"], "7")
+        self.assertEqual(claims["typ"], "session")
+        self.assertEqual(claims["exp"] - claims["iat"], 30 * 24 * 60 * 60)
+        self.assertEqual(parse_session_token(token, COOKIE_SECRET), 7)
 
-        self.assertFalse(result.should_clear_cookie)
-        self.assertEqual(result.user["id"], 7)
-        self.assertEqual(result.user["username"], "Alice")
+    def test_invalid_cookies_are_cleared_without_player_lookup(self):
+        token = create_session_token(7, COOKIE_SECRET)
+        claims = jwt.decode(token, COOKIE_SECRET, algorithms=["HS256"])
+        invalid_tokens = {
+            "empty": "",
+            "malformed": "not-a-session-token",
+            "tampered": token + "x",
+            "wrong secret": create_session_token(7, APP_SECRET),
+            "wrong algorithm": jwt.encode(claims, COOKIE_SECRET, algorithm="HS512"),
+        }
+        for name, value in invalid_tokens.items():
+            with self.subTest(name=name):
+                response = self.client.get("/web/me", headers={"cookie": f"{SESSION_COOKIE_NAME}={value}"})
+                self.assertEqual(response.status_code, 200)
+                self.assertFalse(response.json()["authenticated"])
+                self.assertIn("Max-Age=0", response.headers["set-cookie"])
+        self.repository.get_player_profile_meta.assert_not_called()
 
-    def test_app_client_secret_token_is_rejected(self):
-        token = create_session_token(_user(), APP_SECRET)
+    def test_invalid_session_claims_are_rejected(self):
+        token = create_session_token(7, COOKIE_SECRET)
+        claims = jwt.decode(token, COOKIE_SECRET, algorithms=["HS256"])
+        for changes in (
+            {"iat": 1, "exp": 2},
+            {"typ": "reset"},
+            {"iss": "other-app"},
+            {"sub": "not-an-id"},
+            {"sub": 7},
+            {"sub": "0"},
+            {"sub": "-1"},
+        ):
+            with self.subTest(changes=changes):
+                invalid = jwt.encode({**claims, **changes}, COOKIE_SECRET, algorithm="HS256")
+                self.assertIsNone(parse_session_token(invalid, COOKIE_SECRET))
 
-        result = parse_session_token(token, COOKIE_SECRET)
-
-        self.assertTrue(result.should_clear_cookie)
-        self.assertIsNone(result.user)
-
-    def test_changing_cookie_secret_invalidates_existing_cookie(self):
-        token = create_session_token(_user(), "old-cookie-secret")
-
-        result = parse_session_token(token, COOKIE_SECRET)
-
-        self.assertTrue(result.should_clear_cookie)
-        self.assertIsNone(result.user)
+        for key in ("exp", "sub", "iat", "typ", "iss"):
+            with self.subTest(missing=key):
+                incomplete = claims.copy()
+                del incomplete[key]
+                invalid = jwt.encode(incomplete, COOKIE_SECRET, algorithm="HS256")
+                self.assertIsNone(parse_session_token(invalid, COOKIE_SECRET))
 
     def test_missing_cookie_stays_anonymous_without_clear(self):
-        result = parse_session_token(None, COOKIE_SECRET)
+        response = self.client.get("/web/me")
 
-        self.assertFalse(result.should_clear_cookie)
-        self.assertIsNone(result.user)
-
-    def test_malformed_cookie_is_cleared(self):
-        result = parse_session_token("not-a-session-token", COOKIE_SECRET)
-
-        self.assertTrue(result.should_clear_cookie)
-        self.assertIsNone(result.user)
-
-    def test_tampered_cookie_is_cleared(self):
-        token = create_session_token(_user(), COOKIE_SECRET)
-
-        result = parse_session_token(f"{token}x", COOKIE_SECRET)
-
-        self.assertTrue(result.should_clear_cookie)
-        self.assertIsNone(result.user)
-
-    def test_expired_cookie_is_cleared(self):
-        with patch("app.web_ui.security.time.time", return_value=1_000):
-            token = create_session_token(_user(), COOKIE_SECRET)
-
-        with patch("app.web_ui.security.time.time", return_value=1_000 + SESSION_MAX_AGE_SECONDS + 1):
-            result = parse_session_token(token, COOKIE_SECRET)
-
-        self.assertTrue(result.should_clear_cookie)
-        self.assertIsNone(result.user)
-
-    def test_invalid_payload_cookie_is_cleared(self):
-        token = _signed_payload({"exp": 4_000_000_000}, COOKIE_SECRET)
-
-        result = parse_session_token(token, COOKIE_SECRET)
-
-        self.assertTrue(result.should_clear_cookie)
-        self.assertIsNone(result.user)
-
-    def test_optional_user_clears_invalid_cookie(self):
-        request = SimpleNamespace(cookies={SESSION_COOKIE_NAME: "not-a-session-token"}, state=SimpleNamespace())
-        response = Response()
-        settings = SimpleNamespace(cookie_secret_key=COOKIE_SECRET)
-
-        user = optional_web_user(request=request, response=response, settings=settings, db_pool=object())
-
-        self.assertIsNone(user)
-        self.assertTrue(request.state.clear_session_cookie)
-        self.assertIn("foosball_session=", response.headers["set-cookie"])
-
-    def test_optional_user_leaves_missing_cookie_alone(self):
-        request = SimpleNamespace(cookies={}, state=SimpleNamespace())
-        response = Response()
-        settings = SimpleNamespace(cookie_secret_key=COOKIE_SECRET)
-
-        user = optional_web_user(request=request, response=response, settings=settings, db_pool=object())
-
-        self.assertIsNone(user)
-        self.assertFalse(hasattr(request.state, "clear_session_cookie"))
+        self.assertEqual(response.json(), {"authenticated": False, "user": None})
         self.assertNotIn("set-cookie", response.headers)
+        self.repository.get_player_profile_meta.assert_not_called()
 
-    def test_optional_user_accepts_valid_cookie(self):
-        token = create_session_token(_user(), COOKIE_SECRET)
-        request = SimpleNamespace(cookies={SESSION_COOKIE_NAME: token}, state=SimpleNamespace())
-        response = Response()
-        settings = SimpleNamespace(cookie_secret_key=COOKIE_SECRET)
+    def test_optional_user_uses_live_player_profile(self):
+        self.client.cookies.set(SESSION_COOKIE_NAME, create_session_token(7, COOKIE_SECRET))
+        response = self.client.get("/web/me")
 
-        with patch("app.web_ui.security.PlayerRepository", return_value=_PlayerRepository()):
-            user = optional_web_user(request=request, response=response, settings=settings, db_pool=object())
-
-        self.assertEqual(user["id"], 7)
-        self.assertEqual(user["username"], "Alice")
-        self.assertFalse(hasattr(request.state, "clear_session_cookie"))
+        self.assertEqual(response.json(), {"authenticated": True, "user": self.user})
         self.assertNotIn("set-cookie", response.headers)
+        self.repository.get_player_profile_meta.assert_called_once_with(7)
+        self.repository.close.assert_called_once_with()
 
-    def test_marked_cookie_is_cleared_on_auth_error_response(self):
-        request = SimpleNamespace(state=SimpleNamespace(clear_session_cookie=True))
+    def test_deactivated_user_cookie_is_cleared(self):
+        self.repository.get_player_profile_meta.return_value = None
+        self.client.cookies.set(SESSION_COOKIE_NAME, create_session_token(7, COOKIE_SECRET))
+        response = self.client.get("/web/me")
 
-        with self.assertRaises(HTTPException) as context:
-            require_web_user(request=request, user=None)
+        self.assertFalse(response.json()["authenticated"])
+        self.assertIn("Max-Age=0", response.headers["set-cookie"])
+        self.repository.close.assert_called_once_with()
 
-        self.assertEqual(context.exception.status_code, 401)
-        self.assertIn("foosball_session=", context.exception.headers["Set-Cookie"])
+    def test_invalid_cookie_is_cleared_on_auth_error_response(self):
+        self.client.cookies.set(SESSION_COOKIE_NAME, "invalid")
+        response = self.client.get("/web/private/dashboard", headers={"x-forwarded-proto": "https, http"})
 
-    def test_admin_recheck_missing_user_clears_cookie(self):
-        request = SimpleNamespace(state=SimpleNamespace())
+        self.assertEqual(response.status_code, 401)
+        self.assertIn(f"{SESSION_COOKIE_NAME}=", response.headers["set-cookie"])
+        self.assertIn("Max-Age=0", response.headers["set-cookie"])
+        self.assertIn("Secure", response.headers["set-cookie"])
 
-        with patch("app.web_ui.security.PlayerRepository", return_value=_MissingPlayerRepository()):
-            with self.assertRaises(HTTPException) as context:
-                require_admin_user(request=request, user=_user(), db_pool=object())
+    def test_non_admin_is_forbidden_after_one_player_lookup(self):
+        self.client.cookies.set(SESSION_COOKIE_NAME, create_session_token(7, COOKIE_SECRET))
+        response = self.client.get("/admin/api/bootstrap")
 
-        self.assertEqual(context.exception.status_code, 401)
-        self.assertIn("foosball_session=", context.exception.headers["Set-Cookie"])
+        self.assertEqual(response.status_code, 403)
+        self.assertNotIn("set-cookie", response.headers)
+        self.repository.get_player_profile_meta.assert_called_once_with(7)
+        self.repository.close.assert_called_once_with()
+
+    def test_login_and_logout_use_consistent_cookie_attributes(self):
+        service = self.enterContext(patch("app.web_ui.router.PlayerService"))
+        service.return_value.login.return_value = self.user
+        self.enterContext(patch("app.web_ui.router._best_effort_server_event"))
+        for scheme, forwarded, secure in (("http", "http", False), ("https", "http", True), ("http", "https", True)):
+            with self.subTest(scheme=scheme, forwarded=forwarded):
+                base = f"{scheme}://testserver/web"
+                headers = {"x-forwarded-proto": forwarded}
+                login = self.client.post(f"{base}/login", headers=headers, json={"username": "Alice", "password": "pw"})
+                logout = self.client.post(f"{base}/logout", headers=headers)
+
+                self.assertEqual(parse_session_token(login.cookies[SESSION_COOKIE_NAME], COOKIE_SECRET), 7)
+                for response, age in ((login, SESSION_MAX_AGE_SECONDS), (logout, 0)):
+                    cookie = response.headers["set-cookie"]
+                    self.assertIn(f"Max-Age={age}", cookie)
+                    self.assertIn("HttpOnly", cookie)
+                    self.assertIn("SameSite=lax", cookie)
+                    self.assertEqual("Secure" in cookie, secure)
+
+    def test_competitive_update_does_not_reissue_cookie(self):
+        self.client.cookies.set(SESSION_COOKIE_NAME, create_session_token(7, COOKIE_SECRET))
+        with patch("app.web_ui.router.PlayerService") as service:
+            service.return_value.get_player_current_elo.return_value = 1100
+            response = self.client.put("/web/account/competitive", json={"is_competitive": True})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["me"]["user"]["is_competitive"])
+        self.assertNotIn("set-cookie", response.headers)
 
 
 class CookieSecretSettingsTests(unittest.TestCase):
@@ -182,43 +196,6 @@ class CookieSecretSettingsTests(unittest.TestCase):
         with patch.dict(os.environ, env, clear=True):
             with self.assertRaisesRegex(RuntimeError, "CONTACT_EMAIL"):
                 get_settings()
-
-
-class _PlayerRepository:
-    def get_player_profile_meta(self, player_id):
-        self.player_id = player_id
-        return {
-            "id": player_id,
-            "username": "Alice",
-            "is_competitive": True,
-            "is_admin": False,
-        }
-
-    def close(self):
-        pass
-
-
-class _MissingPlayerRepository:
-    def get_player_profile_meta(self, player_id):
-        self.player_id = player_id
-        return None
-
-    def close(self):
-        pass
-
-
-def _user():
-    return {
-        "id": 7,
-        "username": "Alice",
-        "is_competitive": True,
-        "is_admin": False,
-    }
-
-
-def _signed_payload(payload, secret):
-    payload_b64 = _b64encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
-    return f"{payload_b64}.{_sign(payload_b64, secret)}"
 
 
 def _required_env():

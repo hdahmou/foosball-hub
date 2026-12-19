@@ -30,11 +30,10 @@ from app.modules.players.service import Service as PlayerService
 from app.modules.seasons.errors import NoSeasonError, NotFoundError as SeasonNotFoundError
 from app.modules.seasons.service import Service as SeasonService
 from app.web_ui.security import (
-    SESSION_COOKIE_NAME,
-    SESSION_MAX_AGE_SECONDS,
-    create_session_token,
+    clear_session_cookie,
     optional_web_user,
     require_web_user,
+    set_session_cookie,
 )
 
 
@@ -638,27 +637,6 @@ def _session_payload(
     }
 
 
-def _set_session_cookie(
-    *,
-    response: Response,
-    request: Request,
-    settings: Settings,
-    user: dict[str, Any],
-) -> None:
-    token = create_session_token(user, settings.cookie_secret_key)
-    response.set_cookie(
-        SESSION_COOKIE_NAME,
-        token,
-        max_age=SESSION_MAX_AGE_SECONDS,
-        httponly=True,
-        samesite="lax",
-        secure=(
-            request.url.scheme == "https"
-            or request.headers.get("x-forwarded-proto", "").split(",")[0].strip() == "https"
-        ),
-    )
-
-
 def _best_effort_server_event(
     *,
     db_pool: SimpleConnectionPool,
@@ -881,7 +859,7 @@ def login(
     player_service = PlayerService(db_pool)
     try:
         user = player_service.login(login_data.username, login_data.password)
-        _set_session_cookie(response=response, request=request, settings=settings, user=user)
+        set_session_cookie(request, response, player_id=int(user["id"]), secret=settings.cookie_secret_key)
         _best_effort_server_event(
             db_pool=db_pool,
             request=request,
@@ -909,8 +887,8 @@ def login(
 
 
 @router.post("/logout")
-def logout(response: Response) -> dict[str, Any]:
-    response.delete_cookie(SESSION_COOKIE_NAME, samesite="lax")
+def logout(request: Request, response: Response) -> dict[str, Any]:
+    clear_session_cookie(request, response)
     return {"authenticated": False, "user": None}
 
 
@@ -947,10 +925,7 @@ def record_product_events(
 @router.put("/account/competitive")
 def update_my_competitive_status(
     data: WebCompetitiveRequest,
-    response: Response,
-    request: Request,
     user: dict[str, Any] = Depends(require_web_user),
-    settings: Settings = Depends(get_settings),
     db_pool: SimpleConnectionPool = Depends(get_db_pool),
 ) -> dict[str, Any]:
     player_service = PlayerService(db_pool)
@@ -965,7 +940,6 @@ def update_my_competitive_status(
             "is_competitive": data.is_competitive,
             "is_admin": bool(user.get("is_admin")),
         }
-        _set_session_cookie(response=response, request=request, settings=settings, user=updated_user)
         return {
             "message": "Competitive status updated successfully",
             "me": {
@@ -1176,7 +1150,7 @@ def player_profile(
         player_service.close()
 
 
-@router.post("/balance")
+@router.post("/balance", dependencies=[Depends(require_web_user)])
 def balance_teams(
     request_data: BalanceRequest,
     db_pool: SimpleConnectionPool = Depends(get_db_pool),
@@ -1207,7 +1181,7 @@ def balance_teams(
 @router.post("/games/standard", status_code=status.HTTP_201_CREATED)
 def add_standard_game(
     game: StandardGameRequest,
-    user: dict[str, Any] | None = Depends(optional_web_user),
+    user: dict[str, Any] = Depends(require_web_user),
     db_pool: SimpleConnectionPool = Depends(get_db_pool),
     action_catalog: ActionCatalog = Depends(get_action_catalog),
 ) -> dict[str, Any]:
@@ -1217,7 +1191,7 @@ def add_standard_game(
             game=_standard_game_to_live_game(game),
             game_service=game_service,
             include_encoded_message=True,
-            registered_by_player_id=int(user["id"]) if user else None,
+            registered_by_player_id=int(user["id"]),
         )
     except InvalidMessageError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))

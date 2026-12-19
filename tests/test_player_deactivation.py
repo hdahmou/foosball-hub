@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from fastapi import HTTPException, Response
+from fastapi import HTTPException, Request, Response
 
 from app.admin.router import delete_player
 from app.modules.players.errors import NotFoundError, ValidationError
@@ -70,6 +70,7 @@ class AdminPlayerDeleteRouteTests(unittest.TestCase):
         })):
             result = delete_player(
                 player_id=7,
+                request=Request({"type": "http", "path": "/", "headers": [(b"x-forwarded-proto", b"https")]}),
                 response=response,
                 user={"id": 7, "username": "Alice", "is_admin": True, "is_competitive": False},
                 db_pool=object(),
@@ -78,6 +79,7 @@ class AdminPlayerDeleteRouteTests(unittest.TestCase):
         self.assertTrue(result["self_deleted"])
         self.assertFalse(result["me"]["authenticated"])
         self.assertIn("foosball_session=", response.headers["set-cookie"])
+        self.assertIn("Secure", response.headers["set-cookie"])
 
     def test_delete_validation_error_maps_to_bad_request(self):
         with patch("app.admin.router.PlayerService", return_value=_RoutePlayerService(
@@ -86,6 +88,7 @@ class AdminPlayerDeleteRouteTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as context:
                 delete_player(
                     player_id=7,
+                    request=Request({"type": "http", "path": "/", "headers": []}),
                     response=Response(),
                     user={"id": 2, "username": "Admin", "is_admin": True, "is_competitive": False},
                     db_pool=object(),

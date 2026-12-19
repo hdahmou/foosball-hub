@@ -4,7 +4,7 @@ from datetime import date, datetime
 from typing import Any
 
 import psycopg2
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from psycopg2.pool import SimpleConnectionPool
 
@@ -17,7 +17,7 @@ from app.modules.players.errors import DuplicateUsernameError, NotFoundError as 
 from app.modules.players.service import Service as PlayerService
 from app.modules.seasons.errors import NoSeasonError, NotFoundError as SeasonNotFoundError, ValidationError as SeasonValidationError
 from app.modules.seasons.service import Service as SeasonService
-from app.web_ui.security import SESSION_COOKIE_NAME, require_admin_user
+from app.web_ui.security import clear_session_cookie, require_admin_user
 
 
 router = APIRouter(prefix="/admin/api", tags=["admin"])
@@ -245,6 +245,7 @@ def reset_player_password(
 @router.delete("/players/{player_id}")
 def delete_player(
     player_id: int,
+    request: Request,
     response: Response,
     user: dict[str, Any] = Depends(require_admin_user),
     db_pool: SimpleConnectionPool = Depends(get_db_pool),
@@ -256,7 +257,7 @@ def delete_player(
             actor_player_id=int(user["id"]),
         )
         if deleted["is_self"]:
-            response.delete_cookie(SESSION_COOKIE_NAME, samesite="lax")
+            clear_session_cookie(request, response)
             return {
                 "message": "Your account was deactivated",
                 "me": _session_payload(db_pool=db_pool, user=None),
