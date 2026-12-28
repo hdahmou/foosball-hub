@@ -45,7 +45,7 @@ class InactivePlayerRedactionTests(unittest.TestCase):
     def test_player_profile_redacts_inactive_teammates_and_opponents(self):
         profile = PlayerService._build_player_profile(
             player_meta={"id": 99, "username": "Viewer", "is_competitive": True, "is_admin": False},
-            rank_row=None,
+            rank=None,
             profile_rows=[
                 _profile_row(opponent_id=2, opponent_username="Bob", opponent_is_active=True),
                 _profile_row(opponent_id=3, opponent_username="Carol", opponent_is_active=False),

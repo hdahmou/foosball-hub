@@ -7,7 +7,7 @@ from psycopg2.pool import ThreadedConnectionPool
 
 from app.db.service import BaseService
 from app.modules.games.action_catalog import ActionCatalog
-from app.modules.games.elo import build_updated_elo_scores
+from app.modules.games.elo import build_updated_elo_scores, elo_predecessors, recalculate_full_season
 from app.modules.games.errors import InvalidMessageError, NotFoundError
 from app.modules.games.parser import parse_game_string
 from app.modules.games.repository import Repository
@@ -122,10 +122,19 @@ class Service(BaseService[Repository]):
                 from_datetime=game_context["start_time"],
             )
             self.repository.update_player_game_elo_scores(updated_elo_scores)
+            self._recalculate_dependent_seasons(game_context["fk_season"])
             self.repository.commit()
         except Exception:
             self.repository.rollback()
             raise
+
+    def _recalculate_dependent_seasons(self, season_id: int) -> None:
+        # Write each season before the next one reads its peaks, even when
+        # the deleted game left no later matches in its own season.
+        for current_id, previous_id in elo_predecessors(self.repository).items():
+            if previous_id == season_id:
+                recalculate_full_season(self.repository, current_id)
+                season_id = current_id
 
     def get_game_timeline(self, game_id: int) -> dict[str, Any] | None:
         game_info = self.repository.get_game_basic_info(game_id)

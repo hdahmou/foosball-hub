@@ -7,7 +7,7 @@ from psycopg2.extensions import connection
 from psycopg2.pool import ThreadedConnectionPool
 
 from app.db.service import BaseService
-from app.modules.games.elo import build_updated_elo_scores
+from app.modules.games.elo import recalculate_full_season
 from app.modules.seasons.errors import ValidationError
 from app.modules.seasons.repository import Repository
 
@@ -45,16 +45,7 @@ class Service(BaseService[Repository]):
                 season_id=created_season["id"],
             )
 
-            earliest_game_start = self.repository.get_earliest_game_start_time_in_season(
-                created_season["id"]
-            )
-            if earliest_game_start is not None:
-                updated_elo_scores = build_updated_elo_scores(
-                    repository=self.repository,
-                    season_id=created_season["id"],
-                    from_datetime=earliest_game_start,
-                )
-                self.repository.update_player_game_elo_scores(updated_elo_scores)
+            recalculate_full_season(self.repository, created_season["id"])
 
             self.repository.commit()
             return created_season

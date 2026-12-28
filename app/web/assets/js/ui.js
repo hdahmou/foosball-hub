@@ -1,4 +1,12 @@
-import { $, $$ } from "./dom.js";
+import { $, $$, escapeHtml } from "./dom.js";
+import { eloLeague } from "./utils.js";
+
+export function leagueBadge(value, extraClass = "") {
+  const league = eloLeague(value);
+  if (!league) return "";
+  const classes = ["league-badge", `league-${league.key}`, extraClass].filter(Boolean).join(" ");
+  return `<span class="${escapeHtml(classes)}" title="${escapeHtml(`${league.label} league`)}">${escapeHtml(league.label)}</span>`;
+}
 
 export function afterNextPaint(callback, frames = 2) {
   let remaining = Math.max(1, frames);

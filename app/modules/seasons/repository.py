@@ -10,6 +10,21 @@ from app.modules.seasons.errors import NoSeasonError, NotFoundError
 
 
 class SeasonRepositoryMixin(BaseRepository):
+    def list_seasons(self) -> list[dict[str, Any]]:
+        """Return all seasons, newest first, including seasons without games."""
+        cursor = self.dict_cursor()
+        try:
+            cursor.execute(
+                """
+                SELECT id, start_date, end_date
+                FROM season
+                ORDER BY start_date DESC, id DESC
+                """
+            )
+            return cursor.fetchall()
+        finally:
+            cursor.close()
+
     def get_latest_season(self) -> dict[str, Any] | None:
         cursor = self.dict_cursor()
         try:
@@ -40,12 +55,63 @@ class SeasonRepositoryMixin(BaseRepository):
         finally:
             cursor.close()
 
+    def get_latest_elos(
+        self,
+        season_id: int,
+        player_ids: list[int],
+        before: datetime | None = None,
+    ) -> dict[int, float]:
+        """Last recorded score for each player, strictly before a replay if supplied."""
+        with self.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT DISTINCT ON (pg.fk_player) pg.fk_player, pg.elo_score
+                FROM player_game pg
+                JOIN game g ON pg.fk_game = g.id
+                WHERE g.fk_season = %s AND pg.fk_player = ANY(%s)
+                  AND (%s IS NULL OR g.start_time < %s)
+                ORDER BY pg.fk_player, g.start_time DESC, g.id DESC
+                """,
+                (season_id, player_ids, before, before),
+            )
+            return dict(cursor.fetchall())
+
+    def get_peak_elos(self, season_id: int, player_ids: list[int]) -> dict[int, float]:
+        with self.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT pg.fk_player, MAX(pg.elo_score)
+                FROM player_game pg
+                JOIN game g ON pg.fk_game = g.id
+                WHERE g.fk_season = %s AND pg.fk_player = ANY(%s)
+                GROUP BY pg.fk_player
+                """,
+                (season_id, player_ids),
+            )
+            return dict(cursor.fetchall())
+
 
 class SeasonalEloRepositoryMixin(SeasonRepositoryMixin):
     def acquire_advisory_lock(self, lock_id: int = 42) -> None:
         cursor = self.cursor()
         try:
             cursor.execute("SELECT pg_advisory_xact_lock(%s)", (lock_id,))
+        finally:
+            cursor.close()
+
+    def get_earliest_game_start_time_in_season(self, season_id: int) -> datetime | None:
+        cursor = self.dict_cursor()
+        try:
+            cursor.execute(
+                """
+                SELECT MIN(start_time) AS earliest_start_time
+                FROM game
+                WHERE fk_season = %s
+                """,
+                (season_id,),
+            )
+            result = cursor.fetchone()
+            return result["earliest_start_time"] if result else None
         finally:
             cursor.close()
 
@@ -75,32 +141,6 @@ class SeasonalEloRepositoryMixin(SeasonRepositoryMixin):
                 (season_id, from_datetime),
             )
             return cursor.fetchall()
-        finally:
-            cursor.close()
-
-    def get_latest_elo(
-        self,
-        player_id: int,
-        from_datetime: datetime,
-        season_id: int,
-    ) -> float:
-        cursor = self.dict_cursor()
-        try:
-            cursor.execute(
-                """
-                SELECT pg.elo_score AS latest_elo
-                FROM player_game pg
-                JOIN game g ON pg.fk_game = g.id
-                WHERE pg.fk_player = %s
-                AND g.fk_season = %s
-                AND g.start_time < %s
-                ORDER BY g.start_time DESC, g.id DESC
-                LIMIT 1
-                """,
-                (player_id, season_id, from_datetime),
-            )
-            result = cursor.fetchone()
-            return float(result["latest_elo"]) if result else 1000.0
         finally:
             cursor.close()
 
@@ -151,20 +191,6 @@ def season_contains_datetime(season: dict[str, Any], value: datetime) -> bool:
 
 
 class Repository(SeasonalEloRepositoryMixin):
-    def list_seasons(self) -> list[dict[str, Any]]:
-        cursor = self.dict_cursor()
-        try:
-            cursor.execute(
-                """
-                SELECT id, start_date, end_date
-                FROM season
-                ORDER BY start_date DESC, id DESC
-                """
-            )
-            return cursor.fetchall()
-        finally:
-            cursor.close()
-
     def insert_season(self, start_date: date) -> dict[str, Any]:
         cursor = self.dict_cursor()
         try:
@@ -205,21 +231,5 @@ class Repository(SeasonalEloRepositoryMixin):
                 """,
                 (season_id, start_date),
             )
-        finally:
-            cursor.close()
-
-    def get_earliest_game_start_time_in_season(self, season_id: int) -> datetime | None:
-        cursor = self.dict_cursor()
-        try:
-            cursor.execute(
-                """
-                SELECT MIN(start_time) AS earliest_start_time
-                FROM game
-                WHERE fk_season = %s
-                """,
-                (season_id,),
-            )
-            result = cursor.fetchone()
-            return result["earliest_start_time"] if result else None
         finally:
             cursor.close()

@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from app.modules.games.errors import NotFoundError
 from app.modules.games.repository import Repository
@@ -56,6 +56,34 @@ class GameDeleteTests(unittest.TestCase):
 
         self.assertEqual(repository.events, [("lock",), ("get_context", 75), ("rollback",)])
 
+    def test_season_one_correction_stops_before_season_two(self):
+        service = Service.__new__(Service)
+        repository = service.repository = _FakeDeleteRepository()
+        repository.game_context["fk_season"] = 1
+        with patch("app.modules.games.service.recalculate_full_season") as replay:
+            service.delete_game(75)
+        replay.assert_not_called()
+        self.assertEqual(repository.events[-1], ("commit",))
+
+    def test_deleting_last_game_still_replays_later_seasons_in_order(self):
+        service = Service.__new__(Service)
+        repository = service.repository = _FakeDeleteRepository()
+        repository.game_context["fk_season"] = 2
+        with patch("app.modules.games.service.recalculate_full_season") as replay:
+            service.delete_game(75)
+        self.assertEqual(replay.call_args_list, [call(repository, 3), call(repository, 4)])
+        self.assertEqual(repository.events[-2:], [("update_elo", {}), ("commit",)])
+
+    def test_failed_later_replay_rolls_back_the_whole_deletion(self):
+        service = Service.__new__(Service)
+        repository = service.repository = _FakeDeleteRepository()
+        repository.game_context["fk_season"] = 2
+        with patch("app.modules.games.service.recalculate_full_season", side_effect=[None, RuntimeError("failed")]):
+            with self.assertRaisesRegex(RuntimeError, "failed"):
+                service.delete_game(75)
+        self.assertEqual(repository.events[-1], ("rollback",))
+        self.assertNotIn(("commit",), repository.events)
+
     def test_schema_cascades_action_delete_from_player_game(self):
         schema = (Path(__file__).resolve().parents[1] / "database" / "sql_db_creation.sql").read_text()
 
@@ -81,6 +109,12 @@ class _FakeDeleteRepository:
     def __init__(self):
         self.events = []
         self.game_context = {"fk_season": 4, "start_time": datetime(2026, 5, 1, 12, 0)}
+
+    def list_seasons(self):
+        return [{"id": season_id} for season_id in (4, 3, 2, 1)]
+
+    def list_elo_history_rows(self, from_datetime, season_id):
+        return []
 
     def acquire_advisory_lock(self):
         self.events.append(("lock",))

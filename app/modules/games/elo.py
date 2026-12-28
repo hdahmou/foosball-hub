@@ -1,156 +1,183 @@
+"""League thresholds, match ratings and chronological season replay."""
+
 from __future__ import annotations
 
 from datetime import datetime
-from math import log
-from typing import Any, Protocol
+from itertools import groupby, pairwise
+from math import floor, log
+from operator import itemgetter
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from app.modules.seasons.repository import SeasonRepositoryMixin, SeasonalEloRepositoryMixin
 
 
-# Score margins 1–10 follow a logit curve. Larger margins use fixed weights.
+# In promotion order. The web app uses the same thresholds for league badges.
+LEAGUE_MIN_ELO = {
+    "wooden": 1000,
+    "iron": 1050,
+    "bronze": 1100,
+    "silver": 1200,
+    "gold": 1350,
+}
+DEFAULT_ELO = LEAGUE_MIN_ELO["wooden"]
+SEASON_RESET_OFFSET = 5
+FIRST_INHERITING_SEASON = 3
+
+# Margins 1–10 follow a logit curve. Margins 11, 12 and 13+ use fixed weights.
 _STEP = (0.999 - 0.001) / 9
 _PROBABILITIES = [0.001 + i * _STEP for i in range(10)]
-vect = [log(p / (1 - p)) / 7 for p in _PROBABILITIES] + [1.5, 1.8, 2.1]
+MARGIN_WEIGHTS = tuple(log(p / (1 - p)) / 7 for p in _PROBABILITIES) + (1.5, 1.8, 2.1)
 
 
-def win_proba(D, A=400, B=10):
+def get_elo_league(elo: float) -> str:
+    """Match the whole-point rating displayed by Math.round in the web app."""
+    rating = max(DEFAULT_ELO, floor(elo + 0.5))
+    return next(
+        league
+        for league, minimum in reversed(LEAGUE_MIN_ELO.items())
+        if rating >= minimum
+    )
+
+
+def starting_elo_from_peak(peak_elo: float) -> int:
+    """Start just below the entry threshold of the highest league reached."""
+    league = get_elo_league(peak_elo)
+    if league == "gold":
+        # Gold and Silver both reset to the top of Bronze.
+        league = "silver"
+    return max(DEFAULT_ELO, LEAGUE_MIN_ELO[league] - SEASON_RESET_OFFSET)
+
+
+def _beginner_bonus(elo: float) -> int:
+    """Bonuses use the unrounded rating and include the upper boundary."""
+    if elo <= LEAGUE_MIN_ELO["iron"]:
+        return 10
+    if elo <= LEAGUE_MIN_ELO["bronze"]:
+        return 5
+    if elo <= LEAGUE_MIN_ELO["silver"]:
+        return 3
+    return 0
+
+
+def win_proba(D: float, A: float = 400, B: float = 10) -> float:
+    """Expected win probability for a team rated D points above its opponent."""
     return 1 / (1 + B ** (-D / A))
 
 
 def compute_new_elo(
-    player_elo,
-    teammate_elo,
-    opponent1_elo,
-    opponent2_elo,
-    team_score,
-    opponent_score,
-    K=20,
-    A=400,
-    B=10,
-    beta=1 / 2,
-):
-    elo_team = (player_elo + teammate_elo) / 2
-    elo_op_team = (opponent1_elo + opponent2_elo) / 2
-    elo_diff = elo_team - elo_op_team
-    won = int(team_score > opponent_score)
-    margin = min(abs(team_score - opponent_score), len(vect))
-    elo_gain = K * (won - win_proba(elo_diff, A=A, B=B)) * (1 + beta * vect[margin - 1])
+    player_elo: float,
+    teammate_elo: float,
+    opponent1_elo: float,
+    opponent2_elo: float,
+    team_score: int,
+    opponent_score: int,
+    K: float = 20,
+    A: float = 400,
+    B: float = 10,
+    beta: float = 0.5,
+) -> float:
+    """Calculate one player's rating from the four pre-match ratings."""
+    team_rating = (player_elo + teammate_elo) / 2
+    opponent_rating = (opponent1_elo + opponent2_elo) / 2
+    expected = win_proba(team_rating - opponent_rating, A=A, B=B)
+    result = int(team_score > opponent_score)
+    margin = min(abs(team_score - opponent_score), len(MARGIN_WEIGHTS))
+    multiplier = 1 + beta * MARGIN_WEIGHTS[margin - 1]
+    gain = K * (result - expected) * multiplier
+    bonus = _beginner_bonus(player_elo)
 
-    if player_elo > 1200:
-        bonus = 0
-    elif player_elo > 1100:
-        bonus = 3
-    elif player_elo > 1050:
-        bonus = 5
-    else:
-        bonus = 10
-
-    if elo_gain + bonus < 0 and player_elo < 1050:
+    if player_elo < LEAGUE_MIN_ELO["iron"] and gain + bonus < 0:
         return float(player_elo)
+    return player_elo + gain + bonus
 
-    return player_elo + elo_gain + bonus
+
+def elo_predecessors(repository: SeasonRepositoryMixin) -> dict[int, int]:
+    """Map inheriting seasons to their predecessors in chronological order."""
+    seasons = reversed(repository.list_seasons())
+    return {
+        current["id"]: previous["id"]
+        for number, (previous, current) in enumerate(pairwise(seasons), start=2)
+        if number >= FIRST_INHERITING_SEASON
+    }
 
 
-class EloRepository(Protocol):
-    def list_elo_history_rows(
-        self,
-        from_datetime: datetime,
-        season_id: int,
-    ) -> list[dict[str, Any]]: ...
+def get_starting_elos(
+    repository: SeasonRepositoryMixin, season_id: int, player_ids: list[int]
+) -> dict[int, float]:
+    previous_id = elo_predecessors(repository).get(season_id)
+    if previous_id is None:
+        return dict.fromkeys(player_ids, DEFAULT_ELO)
 
-    def get_latest_elo(
-        self,
-        player_id: int,
-        from_datetime: datetime,
-        season_id: int,
-    ) -> float: ...
+    peaks = repository.get_peak_elos(previous_id, player_ids)
+    return {
+        player_id: starting_elo_from_peak(peaks.get(player_id, DEFAULT_ELO))
+        for player_id in player_ids
+    }
+
+
+def resolve_elos(
+    repository: SeasonRepositoryMixin,
+    season_id: int,
+    player_ids: list[int],
+    before: datetime | None = None,
+) -> dict[int, float]:
+    """Use season starts only for players with no earlier game in this season."""
+    ratings = repository.get_latest_elos(season_id, player_ids, before)
+    missing = [player_id for player_id in player_ids if player_id not in ratings]
+    if missing:
+        ratings.update(get_starting_elos(repository, season_id, missing))
+    return ratings
+
+
+def _ratings_after_game(rows: list[dict[str, Any]], ratings: dict[int, float]) -> dict[int, float]:
+    """Calculate all four results before changing any player's rating."""
+    red = [row["player_id"] for row in rows if row["side"] == "red"]
+    blue = [row["player_id"] for row in rows if row["side"] == "blue"]
+    red_score = rows[0]["red_final_score"]
+    blue_score = rows[0]["blue_final_score"]
+
+    results = {}
+    for team, opponents, scored, conceded in (
+        (red, blue, red_score, blue_score),
+        (blue, red, blue_score, red_score),
+    ):
+        first, second = team
+        opponent1, opponent2 = opponents
+        for player, teammate in ((first, second), (second, first)):
+            results[player] = compute_new_elo(
+                ratings[player], ratings[teammate], ratings[opponent1], ratings[opponent2],
+                scored, conceded,
+            )
+    return results
 
 
 def build_updated_elo_scores(
-    repository: EloRepository,
+    repository: SeasonalEloRepositoryMixin,
     season_id: int,
     from_datetime: datetime,
 ) -> dict[int, float]:
-    dirty_history = _build_dirty_history(
-        repository.list_elo_history_rows(from_datetime, season_id)
-    )
-    updated_elo_scores: dict[int, float] = {}
-    player_current_elo: dict[int, float] = {}
+    """Replay matches from the cutoff and return scores keyed by player_game ID."""
+    rows = repository.list_elo_history_rows(from_datetime, season_id)
+    if not rows:
+        return {}
 
-    for _, game_data in sorted(dirty_history.items(), key=lambda item: item[1]["time"]):
-        red_team = game_data["red_team"]
-        blue_team = game_data["blue_team"]
-        player_games = game_data["player_games"]
+    player_ids = sorted({row["player_id"] for row in rows})
+    ratings = resolve_elos(repository, season_id, player_ids, before=from_datetime)
+    updates = {}
 
-        player_elos = {}
-        for player_id in red_team + blue_team:
-            if player_id in player_current_elo:
-                player_elos[player_id] = player_current_elo[player_id]
-            else:
-                player_elos[player_id] = repository.get_latest_elo(
-                    player_id=player_id,
-                    from_datetime=from_datetime,
-                    season_id=season_id,
-                )
-
-        teams_data = [
-            {
-                "team": red_team,
-                "score": game_data["red_score"],
-                "opponent_team": blue_team,
-                "opponent_score": game_data["blue_score"],
-            },
-            {
-                "team": blue_team,
-                "score": game_data["blue_score"],
-                "opponent_team": red_team,
-                "opponent_score": game_data["red_score"],
-            },
-        ]
-
-        for team_info in teams_data:
-            team = team_info["team"]
-            score = team_info["score"]
-            opponent_team = team_info["opponent_team"]
-            opponent_score = team_info["opponent_score"]
-
-            for player_id in team:
-                teammate_id = [team_member for team_member in team if team_member != player_id][0]
-                new_elo = compute_new_elo(
-                    player_elos[player_id],
-                    player_elos[teammate_id],
-                    player_elos[opponent_team[0]],
-                    player_elos[opponent_team[1]],
-                    score,
-                    opponent_score,
-                )
-                updated_elo_scores[player_games[player_id]] = new_elo
-                player_current_elo[player_id] = new_elo
-
-    return updated_elo_scores
+    # The repository orders by start time and game ID, keeping each match together.
+    for _, game_rows in groupby(rows, key=itemgetter("game_id")):
+        game = list(game_rows)
+        ratings.update(_ratings_after_game(game, ratings))
+        for row in game:
+            updates[row["player_game_id"]] = ratings[row["player_id"]]
+    return updates
 
 
-def _build_dirty_history(
-    rows: list[dict[str, Any]],
-) -> dict[int, dict[str, Any]]:
-    dirty_history: dict[int, dict[str, Any]] = {}
-
-    for row in rows:
-        game_id = row["game_id"]
-
-        if game_id not in dirty_history:
-            dirty_history[game_id] = {
-                "time": row["start_time"],
-                "red_score": row["red_final_score"],
-                "blue_score": row["blue_final_score"],
-                "red_team": [],
-                "blue_team": [],
-                "player_games": {},
-            }
-
-        if row["side"] == "red":
-            dirty_history[game_id]["red_team"].append(row["player_id"])
-        else:
-            dirty_history[game_id]["blue_team"].append(row["player_id"])
-
-        dirty_history[game_id]["player_games"][row["player_id"]] = row["player_game_id"]
-
-    return dirty_history
+def recalculate_full_season(repository: SeasonalEloRepositoryMixin, season_id: int) -> None:
+    """Replay a new or dependent season inside the caller's locked transaction."""
+    first_game = repository.get_earliest_game_start_time_in_season(season_id)
+    if first_game is not None:
+        scores = build_updated_elo_scores(repository, season_id, first_game)
+        repository.update_player_game_elo_scores(scores)

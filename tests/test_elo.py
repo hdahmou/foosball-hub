@@ -1,9 +1,28 @@
 import unittest
 
-from app.modules.games.elo import compute_new_elo, vect
+from app.modules.games.elo import MARGIN_WEIGHTS, compute_new_elo, get_elo_league, starting_elo_from_peak
 
 
 class EloTests(unittest.TestCase):
+    def test_reset_uses_the_displayed_league_including_half_points(self):
+        cases = [
+            (980, "wooden", 1000),
+            (1000, "wooden", 1000),
+            (1049.49, "wooden", 1000),
+            (1049.5, "iron", 1045),
+            (1099.49, "iron", 1045),
+            (1099.5, "bronze", 1095),
+            (1199.49, "bronze", 1095),
+            (1199.5, "silver", 1195),
+            (1349.49, "silver", 1195),
+            (1349.5, "gold", 1195),
+            (1500, "gold", 1195),
+        ]
+        for peak, league, start in cases:
+            with self.subTest(peak=peak):
+                self.assertEqual(get_elo_league(peak), league)
+                self.assertEqual(starting_elo_from_peak(peak), start)
+
     def test_margin_weights_match_original_curve(self):
         expected = [
             -0.9866792540926506,
@@ -20,7 +39,7 @@ class EloTests(unittest.TestCase):
             1.8,
             2.1,
         ]
-        for actual, reference in zip(vect, expected, strict=True):
+        for actual, reference in zip(MARGIN_WEIGHTS, expected, strict=True):
             self.assertAlmostEqual(actual, reference, places=15)
 
     def test_new_ratings_match_original_results(self):

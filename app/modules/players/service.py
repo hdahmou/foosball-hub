@@ -7,6 +7,8 @@ from psycopg2.extensions import connection
 from psycopg2.pool import ThreadedConnectionPool
 
 from app.db.service import BaseService
+from app.modules.games.elo import DEFAULT_ELO, get_starting_elos, resolve_elos
+from app.modules.games.role_metrics import build_single_player_role_usage, combine_role_usages
 from app.modules.players.auth import (
     BCRYPT_MAX_PASSWORD_BYTES,
     generate_reset_password,
@@ -21,7 +23,6 @@ from app.modules.players.errors import (
     ValidationError,
 )
 from app.modules.players.repository import Repository
-from app.modules.games.role_metrics import build_single_player_role_usage, combine_role_usages
 from app.modules.seasons.repository import get_selected_season
 
 
@@ -47,9 +48,26 @@ class Service(BaseService[Repository]):
     def get_players_elo(self, season_id: int | None = None) -> list[dict[str, Any]]:
         return self.repository.get_players_elo(get_selected_season(self.repository, season_id)["id"])
 
-    def get_player_current_elo(self, player_id: int, season_id: int | None = None) -> float | None:
+    def get_current_elos(self, player_ids: list[int], season_id: int | None = None) -> dict[int, float]:
         resolved_season_id = get_selected_season(self.repository, season_id)["id"]
-        return self.repository.get_player_current_elo(player_id, resolved_season_id)
+        return resolve_elos(self.repository, resolved_season_id, player_ids)
+
+    def get_player_current_elo(self, player_id: int, season_id: int | None = None) -> float:
+        return self.get_current_elos([player_id], season_id)[player_id]
+
+    def _profile_rank_and_start(self, player_id: int, season_id: int) -> tuple[int, float]:
+        # Profile ranks include all active competitors. Keep the repository's
+        # username order as the tiebreaker for equal ratings.
+        competitors = [p["id"] for p in self.repository.get_players() if p["is_competitive"]]
+        if player_id not in competitors:
+            raise NotFoundError("User not found")
+        latest = self.repository.get_latest_elos(season_id, competitors)
+        # The chart always needs this player's start, even after their first game.
+        needs_start = [pid for pid in competitors if pid == player_id or pid not in latest]
+        starts = get_starting_elos(self.repository, season_id, needs_start)
+        ratings = starts | latest
+        competitors.sort(key=ratings.__getitem__, reverse=True)
+        return competitors.index(player_id) + 1, starts[player_id]
 
     def get_player_profile(
         self,
@@ -61,15 +79,17 @@ class Service(BaseService[Repository]):
             raise NotFoundError("User not found")
 
         resolved_season_id = get_selected_season(self.repository, season_id)["id"]
-        rank_row = None
+        rank = None
+        starting_elo = DEFAULT_ELO
         if player_meta["is_competitive"]:
-            rank_row = self.repository.get_competitive_rank_row(player_id, resolved_season_id)
+            rank, starting_elo = self._profile_rank_and_start(player_id, resolved_season_id)
 
         profile_rows = self.repository.list_player_profile_rows(player_id, resolved_season_id)
         swap_rows = self.repository.list_player_profile_swap_rows(player_id, resolved_season_id)
         return self._build_player_profile(
             player_meta=player_meta,
-            rank_row=rank_row,
+            rank=rank,
+            starting_elo=starting_elo,
             profile_rows=profile_rows,
             swap_rows=swap_rows,
         )
@@ -223,9 +243,10 @@ class Service(BaseService[Repository]):
     def _build_player_profile(
         cls,
         player_meta: dict[str, Any],
-        rank_row: dict[str, Any] | None,
+        rank: int | None,
         profile_rows: list[dict[str, Any]],
         swap_rows: list[dict[str, Any]] | None = None,
+        starting_elo: float = DEFAULT_ELO,
     ) -> dict[str, Any]:
         games_by_id: dict[int, dict[str, Any]] = {}
         swap_rows_by_game_id: dict[int, list[dict[str, Any]]] = {}
@@ -258,7 +279,7 @@ class Service(BaseService[Repository]):
                     "side": row.get("side"),
                     "initial_position": initial_position,
                     "dominant_role": dominant_role,
-                    "elo_score": float(row.get("elo_score") or 1000.0),
+                    "elo_score": float(row["elo_score"]),
                     "role_usage": role_usage,
                     "player_score": row["player_score"],
                     "opponent_score": row["opponent_score"],
@@ -274,7 +295,7 @@ class Service(BaseService[Repository]):
                 "username": _display_username(row, "opponent_username", "opponent_is_active"),
             }
 
-        elo_history = [1000.0]
+        elo_history = [starting_elo]
         wins = 0
         losses = 0
         role_usage_values: list[dict[str, Any]] = []
@@ -329,13 +350,10 @@ class Service(BaseService[Repository]):
 
         if player_meta["is_competitive"]:
             ranking = {
-                "rank": None,
-                "elo": elo_history[-1] if len(elo_history) > 1 else None,
+                "rank": rank,
+                "elo": elo_history[-1],
                 "elo_history": elo_history,
             }
-            if rank_row is not None:
-                ranking["rank"] = rank_row["rank"]
-                ranking["elo"] = float(rank_row["elo_score"])
         else:
             ranking = {
                 "rank": None,

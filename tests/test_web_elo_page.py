@@ -39,7 +39,9 @@ class WebEloPageTests(unittest.TestCase):
         compact_html = " ".join(index_html.split())
 
         for text in (
-            "Competitive players start around <code>1000</code>",
+            "New players start at <code>1000</code>",
+            "From Season 3 onward",
+            "Silver and Gold at <code>1195</code>",
             "P(\\text{win}) = \\frac{1}{1 + 10^{-\\Delta / 400}}",
             "\\text{change} = 20 \\times (\\text{result} - P(\\text{win}))",
             "score gap is capped at <code>13</code>",

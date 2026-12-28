@@ -3,7 +3,8 @@ import { $, $$, escapeHtml, hideMessage, openModal, closeModal, showMessage, set
 import { avatarSvg, refreshAvatars } from "./avatars.js";
 import { actionIcon } from "./action-icons.js";
 import { ACTION_LABELS, IMPACTS, state } from "./state.js";
-import { asNumber, eloLeague, formatDate, formatDuration, formatRelativeSeconds, formatScorePair, percentage, playerId, playerName, seasonLabel, signedNumber } from "./utils.js";
+import { leagueBadge } from "./ui.js";
+import { asNumber, formatDate, formatDuration, formatRelativeSeconds, formatScorePair, percentage, playerId, playerName, roundedElo, seasonLabel, signedNumber } from "./utils.js";
 import { renderPartnershipNetworkChart, renderProfileChart, resizeCharts } from "./charts.js";
 import { track } from "./telemetry.js";
 
@@ -130,19 +131,6 @@ function formatStreak(value) {
   return `${match[2]}${match[1].toUpperCase()}`;
 }
 
-function roundedElo(value) {
-  if (value === null || value === undefined || value === "") return null;
-  const elo = Number(value);
-  return Number.isFinite(elo) ? Math.round(elo) : null;
-}
-
-function leagueBadge(value, extraClass = "") {
-  if (!Number.isFinite(Number(value))) return "";
-  const league = eloLeague(value);
-  const classes = ["league-badge", `league-${league.key}`, extraClass].filter(Boolean).join(" ");
-  return `<span class="${escapeHtml(classes)}" title="${escapeHtml(`${league.label} league`)}">${escapeHtml(league.label)}</span>`;
-}
-
 function eloTextWithLeague(value, extraClass = "") {
   const elo = roundedElo(value);
   if (elo === null) return "—";
@@ -224,7 +212,6 @@ function renderLeaderboard(players) {
   if (podium) {
     podium.innerHTML = players.length
       ? players.slice(0, 3).map((player, index) => {
-          const elo = roundedElo(player.elo_score) ?? 1000;
           const medal = ["🥇", "🥈", "🥉"][index] || `#${index + 1}`;
           const streak = formatStreak(leaderboardStreakFor(player));
           return `
@@ -232,7 +219,7 @@ function renderLeaderboard(players) {
               <span class="medal">${medal}</span>
               ${avatarSvg(playerName(player), "avatar podium-avatar")}
               <strong>${escapeHtml(playerName(player))}</strong>
-              <span class="podium-elo">${elo} ELO ${leagueBadge(elo, "league-badge-small")}</span>
+              <span class="podium-elo">${eloTextWithLeague(player.elo_score, "league-badge-small")}</span>
               <span class="streak-badge">${escapeHtml(streak)} streak</span>
             </button>
           `;
@@ -249,7 +236,7 @@ function renderLeaderboard(players) {
 
   const remainingPlayers = players.slice(3);
   body.innerHTML = remainingPlayers.map((player, index) => {
-    const elo = roundedElo(player.elo_score) ?? 1000;
+    const elo = roundedElo(player.elo_score);
     const streak = formatStreak(leaderboardStreakFor(player));
     const rank = index + 4;
     return `
@@ -268,7 +255,7 @@ function renderLeaderboard(players) {
         </span>
         <span class="leaderboard-elo">
           ${leagueBadge(elo, "league-badge-small")}
-          <strong>${elo} ELO</strong>
+          <strong>${elo === null ? "—" : `${elo} ELO`}</strong>
         </span>
       </button>
     `;

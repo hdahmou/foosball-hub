@@ -7,13 +7,17 @@ export function asNumber(value, fallback = 0) {
   return Number.isFinite(number) ? number : fallback;
 }
 
+export function roundedElo(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const elo = Number(value);
+  return Number.isFinite(elo) ? Math.round(elo) : null;
+}
+
 export function eloLeague(value) {
-  const elo = Math.round(asNumber(value, 1000));
-  if (elo >= 1350) return { key: "gold", label: "Gold" };
-  if (elo >= 1200) return { key: "silver", label: "Silver" };
-  if (elo >= 1100) return { key: "bronze", label: "Bronze" };
-  if (elo >= 1050) return { key: "iron", label: "Iron" };
-  return { key: "wooden", label: "Wooden" };
+  const elo = roundedElo(value);
+  if (elo === null) return null;
+  const [key] = state.eloLeagues.find(([, minimum]) => elo >= minimum) ?? ["wooden"];
+  return { key, label: key[0].toUpperCase() + key.slice(1) };
 }
 
 export function percentage(value) {

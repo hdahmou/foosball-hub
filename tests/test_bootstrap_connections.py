@@ -23,14 +23,15 @@ class BootstrapConnectionTests(unittest.TestCase):
         }
         self.enterContext(patch.object(SeasonService, "list_seasons", return_value=[]))
         self.enterContext(patch.object(PlayerService, "get_players", return_value=[self.user]))
-        self.elo = self.enterContext(patch.object(PlayerService, "get_player_current_elo", return_value=None))
+        self.elo = self.enterContext(patch.object(PlayerService, "get_player_current_elo", return_value=1000.0))
         self.games = self.enterContext(patch.object(GameService, "get_all_games_summary", return_value=[]))
 
     def assert_one_checkout(self):
         self.pool.getconn.assert_called_once_with()
         self.pool.putconn.assert_called_once_with(self.pool.getconn.return_value)
 
-    def test_home_includes_default_rating_on_the_shared_connection(self):
+    def test_home_includes_inherited_rating_on_the_shared_connection(self):
+        self.elo.return_value = 1195
         payload = home_bootstrap(
             user=self.user,
             db_pool=self.pool,
@@ -38,7 +39,7 @@ class BootstrapConnectionTests(unittest.TestCase):
         )
 
         self.assert_one_checkout()
-        self.assertEqual(payload["me"]["user"]["current_elo"], 1000.0)
+        self.assertEqual(payload["me"]["user"]["current_elo"], 1195)
         self.assertEqual(payload["public_stats"]["metrics"]["player_count"], 1)
 
     def test_record_bootstrap_rolls_back_failed_rating_lookup_and_continues(self):

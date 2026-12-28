@@ -9,6 +9,7 @@ from typing import Any
 from psycopg2.extensions import connection
 from psycopg2.pool import ThreadedConnectionPool
 
+from app.modules.games.elo import DEFAULT_ELO, LEAGUE_MIN_ELO
 from app.modules.players.service import Service as PlayerService
 
 
@@ -64,7 +65,7 @@ def serialize_player(player: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": identifier,
         "username": str(player.get("username") or f"Player {identifier}"),
-        "elo_score": as_float(elo, 1000.0) if elo is not None else None,
+        "elo_score": as_float(elo, DEFAULT_ELO) if elo is not None else None,
         "is_competitive": bool(player.get("is_competitive", elo is not None)),
         "is_admin": bool(player.get("is_admin")),
     }
@@ -106,7 +107,7 @@ def user_payload(user: dict[str, Any] | None, *, current_elo: float | None = Non
         "is_admin": bool(user.get("is_admin")),
     }
     if is_competitive and current_elo is not None:
-        payload["current_elo"] = round(float(current_elo), 1)
+        payload["current_elo"] = current_elo
     return payload
 
 
@@ -122,8 +123,7 @@ def current_elo_for_user(
 
     with PlayerService(db_pool, conn=conn) as players:
         try:
-            elo = players.get_player_current_elo(int(user["id"]), season_id=season_id)
-            return elo if elo is not None else 1000.0
+            return players.get_player_current_elo(int(user["id"]), season_id=season_id)
         except Exception:
             logger.exception("Failed to load current ELO for user %s", user.get("id"))
             try:
@@ -144,4 +144,5 @@ def session_payload(
     return {
         "authenticated": user is not None,
         "user": user_payload(user, current_elo=elo),
+        "league_min_elo": LEAGUE_MIN_ELO,
     }

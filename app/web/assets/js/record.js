@@ -1141,10 +1141,6 @@ function teamLabel(ids) {
   return (ids || []).map((id) => playerName(getPlayer(id))).join(" + ");
 }
 
-function ratingLabel(value) {
-  return Number.isFinite(Number(value)) ? Math.round(Number(value)) : "1000";
-}
-
 export async function balanceTeams() {
   const balanceButton = $("#balanceTeamsButton");
   try {

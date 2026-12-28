@@ -11,6 +11,7 @@ from app.core.config import Settings
 from app.core.exceptions import handle_db_error
 from app.db.pool import db_connection
 from app.modules.games.action_catalog import ActionCatalog
+from app.modules.games.elo import DEFAULT_ELO
 from app.modules.games.errors import InvalidMessageError
 from app.modules.games.service import Service as GameService
 from app.modules.logs.schemas import TelemetryBatchRequest
@@ -26,8 +27,6 @@ from app.modules.seasons.service import Service as SeasonService
 from app.web_ui.analytics import best_balanced_split, build_public_stats
 from app.web_ui.loaders import load_bootstrap, load_private_dashboard
 from app.web_ui.presenters import (
-    player_id,
-    serialize_player,
     serialize_players_for_setup,
     serialize_season,
     session_payload,
@@ -307,26 +306,21 @@ def balance_teams(
 ) -> dict[str, Any]:
     try:
         with PlayerService(db_pool) as players:
-            competitive = {player_id(row): row for row in players.get_players_elo()}
-            active = {player_id(row): row for row in players.get_players()}
+            active = {row["id"]: row for row in players.get_players()}
+            missing = [pid for pid in request_data.player_ids if pid not in active]
+            if missing:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Unknown players: {missing}")
+            selected = [active[pid] for pid in request_data.player_ids]
+            competitive_ids = [p["id"] for p in selected if p["is_competitive"]]
+            ratings = players.get_current_elos(competitive_ids) if competitive_ids else {}
+    except (SeasonNotFoundError, NoSeasonError) as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     except psycopg2.Error as exc:
         handle_db_error(exc)
 
-    selected = []
-    missing = []
-    for identifier in request_data.player_ids:
-        if identifier in competitive:
-            selected.append(serialize_player(competitive[identifier]))
-        elif identifier in active:
-            player = serialize_player(active[identifier])
-            if player["elo_score"] is None:
-                player["elo_score"] = 1000.0
-            selected.append(player)
-        else:
-            missing.append(identifier)
-    if missing:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Unknown players: {missing}")
-    return best_balanced_split(selected)
+    return best_balanced_split([
+        {**player, "elo_score": ratings.get(player["id"], DEFAULT_ELO)} for player in selected
+    ])
 
 
 @router.post("/games/standard", status_code=status.HTTP_201_CREATED)

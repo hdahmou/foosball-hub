@@ -2,27 +2,14 @@ import { request } from "./api.js";
 import { $, $$, hideMessage, showMessage, openModal, closeModal, escapeHtml } from "./dom.js";
 import { avatarSvg, refreshAvatars } from "./avatars.js";
 import { state } from "./state.js";
-import { eloLeague, playerName } from "./utils.js";
-import { setBusy, toast } from "./ui.js";
+import { playerName, roundedElo } from "./utils.js";
+import { leagueBadge, setBusy, toast } from "./ui.js";
 import { track } from "./telemetry.js";
 
 let onSessionChanged = async () => {};
 
 export function setSessionChangeHandler(handler) {
   onSessionChanged = typeof handler === "function" ? handler : async () => {};
-}
-
-function roundedElo(value) {
-  if (value === null || value === undefined || value === "") return null;
-  const elo = Number(value);
-  return Number.isFinite(elo) ? Math.round(elo) : null;
-}
-
-function leagueBadge(value, extraClass = "") {
-  if (!Number.isFinite(Number(value))) return "";
-  const league = eloLeague(value);
-  const classes = ["league-badge", `league-${league.key}`, extraClass].filter(Boolean).join(" ");
-  return `<span class="${escapeHtml(classes)}" title="${escapeHtml(`${league.label} league`)}">${escapeHtml(league.label)}</span>`;
 }
 
 export function renderSession(error = null) {
@@ -34,7 +21,7 @@ export function renderSession(error = null) {
       pill.textContent = "Connection issue";
     } else if (state.authenticated) {
       const eloLabel = elo === null ? "" : ` · ${elo} ELO`;
-      pill.innerHTML = `<span class="status-text">Signed in as ${escapeHtml(state.me?.username)}${escapeHtml(eloLabel)}</span>${elo === null ? "" : leagueBadge(elo, "league-badge-small")}`;
+      pill.innerHTML = `<span class="status-text">Signed in as ${escapeHtml(state.me?.username)}${escapeHtml(eloLabel)}</span>${leagueBadge(elo, "league-badge-small")}`;
     } else {
       pill.textContent = "Public view";
     }
@@ -48,6 +35,7 @@ export function renderSession(error = null) {
 export function applySessionPayload(me) {
   state.authenticated = Boolean(me?.authenticated);
   state.me = me?.user || null;
+  state.eloLeagues = Object.entries(me?.league_min_elo ?? {}).sort((a, b) => b[1] - a[1]);
   renderSession();
 }
 
@@ -71,7 +59,7 @@ export async function submitLogin(event) {
   setBusy(button, true, "Signing in…");
   try {
     const data = await request("/web/login", { method: "POST", body: JSON.stringify({ username, password }) });
-    applySessionPayload({ authenticated: Boolean(data.authenticated), user: data.user || null });
+    applySessionPayload(data);
     track("auth.login_success", { player_id: state.me?.id || null }, { flushNow: true });
     closeLogin();
     toast(`Signed in as ${state.me?.username || "player"}.`, "success");

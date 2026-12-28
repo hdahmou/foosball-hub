@@ -4,6 +4,7 @@ from collections import Counter
 from itertools import chain
 from typing import Any
 
+from app.modules.games.elo import DEFAULT_ELO
 from app.modules.games.encoder import STRICT_GAME_TYPE_ID
 from app.modules.games.role_metrics import combine_role_usages
 from app.web_ui.presenters import as_float, as_int, player_id, safe_datetime, serialize_player
@@ -382,7 +383,7 @@ def build_private_dashboard(
 
 def best_balanced_split(players: list[dict[str, Any]]) -> dict[str, Any]:
     by_id = {player_id(player): player for player in players}
-    ratings = {pid: as_float(player.get("elo_score"), 1000.0) for pid, player in by_id.items()}
+    ratings = {pid: as_float(player.get("elo_score"), DEFAULT_ELO) for pid, player in by_id.items()}
     alternatives = []
 
     # Fix one player on red to enumerate each split exactly once.
@@ -405,7 +406,7 @@ def best_balanced_split(players: list[dict[str, Any]]) -> dict[str, Any]:
 
     def team_payload(ids: list[int]) -> list[dict[str, Any]]:
         team = [serialize_player(by_id[pid]) for pid in ids]
-        team.sort(key=lambda player: player.get("elo_score") or 1000, reverse=True)
+        team.sort(key=lambda player: ratings[player["id"]], reverse=True)
         return [
             {**team[0], "recommended_position": "attack"},
             {**team[1], "recommended_position": "defense"},
@@ -420,6 +421,6 @@ def best_balanced_split(players: list[dict[str, Any]]) -> dict[str, Any]:
         "alternatives": alternatives,
         "explanation": (
             "Teams are ranked by the smallest difference in combined competitive rating. "
-            "Players without a rating are treated as 1000, then the stronger player on each side is suggested for attack."
+            f"Casual players count as {DEFAULT_ELO}. The stronger player on each side is suggested for attack."
         ),
     }

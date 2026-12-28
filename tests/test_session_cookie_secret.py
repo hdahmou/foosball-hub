@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.admin.router import router as admin_router
 from app.core.config import get_settings
+from app.modules.games.elo import LEAGUE_MIN_ELO
 from app.web_ui.router import router as web_router
 from app.web_ui.security import (
     SESSION_COOKIE_NAME,
@@ -90,7 +91,7 @@ class SessionCookieSecretTests(unittest.TestCase):
     def test_missing_cookie_stays_anonymous_without_clear(self):
         response = self.client.get("/web/me")
 
-        self.assertEqual(response.json(), {"authenticated": False, "user": None})
+        self.assertEqual(response.json(), {"authenticated": False, "user": None, "league_min_elo": LEAGUE_MIN_ELO})
         self.assertNotIn("set-cookie", response.headers)
         self.repository.get_player_profile_meta.assert_not_called()
 
@@ -98,7 +99,7 @@ class SessionCookieSecretTests(unittest.TestCase):
         self.client.cookies.set(SESSION_COOKIE_NAME, create_session_token(7, COOKIE_SECRET))
         response = self.client.get("/web/me")
 
-        self.assertEqual(response.json(), {"authenticated": True, "user": self.user})
+        self.assertEqual(response.json(), {"authenticated": True, "user": self.user, "league_min_elo": LEAGUE_MIN_ELO})
         self.assertNotIn("set-cookie", response.headers)
         self.repository.get_player_profile_meta.assert_called_once_with(7)
         self.repository.close.assert_called_once_with()

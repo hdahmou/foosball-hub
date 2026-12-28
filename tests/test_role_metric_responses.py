@@ -24,12 +24,15 @@ class RoleMetricResponseTests(unittest.TestCase):
 
         profile = PlayerService._build_player_profile(
             player_meta={"id": 99, "username": "Viewer", "is_competitive": True, "is_admin": False},
-            rank_row=None,
+            rank=None,
+            starting_elo=1045,
             profile_rows=rows,
             swap_rows=[],
         )
 
         self.assertEqual(profile["record"], {"wins": 14, "losses": 2})
+        self.assertEqual(profile["ranking"]["elo_history"], [1045] + [row["elo_score"] for row in rows])
+        self.assertEqual(profile["ranking"]["elo"], rows[-1]["elo_score"])
         self.assertNotIn("mean_slider", profile["metrics"])
         self.assertNotIn("best_position", profile["metrics"])
         self.assertNotIn("position_summary", profile["metrics"])

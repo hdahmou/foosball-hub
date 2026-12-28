@@ -9,3 +9,4 @@ app/web/dist/
 runtime/postgres/
 database/bootstrap_data.sql
 backups/
+mockups

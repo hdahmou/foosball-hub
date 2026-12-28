@@ -20,6 +20,7 @@ export const state = {
   route: "/",
   authenticated: false,
   me: null,
+  eloLeagues: [],
   seasons: [],
   selectedStatsSeasonId: "",
   statsPanel: "global",

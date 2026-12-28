@@ -1,6 +1,6 @@
 import { $ } from "./dom.js";
-import { afterNextPaint } from "./ui.js";
-import { asNumber, eloLeague } from "./utils.js";
+import { afterNextPaint, leagueBadge } from "./ui.js";
+import { asNumber, roundedElo } from "./utils.js";
 
 const chartInstances = new Map();
 const pendingOptions = new Map();
@@ -243,7 +243,7 @@ export function renderProfileChart(history = [], games = [], onGamePointClick = 
     return;
   }
 
-  const values = history.map((value) => Math.round(asNumber(value, 1000)));
+  const values = history.map(roundedElo);
   const chronologicalGames = [...(games || [])].reverse();
   const points = values.map((value, index) => ({
     value,
@@ -257,8 +257,7 @@ export function renderProfileChart(history = [], games = [], onGamePointClick = 
       formatter: (items = []) => {
         const item = Array.isArray(items) ? items[0] : items;
         const data = item?.data || {};
-        const league = eloLeague(data.value);
-        const leagueMarkup = `<span class="league-badge league-${escapeTooltipHtml(league.key)} league-badge-tooltip">${escapeTooltipHtml(league.label)}</span>`;
+        const leagueMarkup = leagueBadge(data.value, "league-badge-tooltip");
         const suffix = data.game_id ? "<br/>Click to open game details" : "";
         return `${data.label || item?.axisValue || "Game"}: <strong>${data.value}</strong> ELO ${leagueMarkup}${suffix}`;
       },
