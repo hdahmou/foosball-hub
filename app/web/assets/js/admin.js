@@ -1,8 +1,9 @@
 import { request } from "./api.js";
 import { $, $$, hideMessage, showMessage, escapeHtml } from "./dom.js";
 import { applySessionPayload } from "./session.js";
-import { state } from "./state.js";
+import { invalidateSeasonData, state } from "./state.js";
 import { setBusy, toast } from "./ui.js";
+import { seasonLabel } from "./utils.js";
 import { track } from "./telemetry.js";
 
 const ADMIN_PLAYERS_PAGE_SIZE = 10;
@@ -37,7 +38,8 @@ function renderSeasonList(seasons = []) {
   }
   container.innerHTML = seasons.map((season) => `
     <div class="admin-list-row">
-      <span><strong>Season ${escapeHtml(season.id)}</strong><small>${escapeHtml(season.start_date || "—")} → ${escapeHtml(season.end_date || "open")}</small></span>
+      <strong>Season ${escapeHtml(season.id)}</strong>
+      <small>${escapeHtml(seasonLabel(season))}</small>
     </div>
   `).join("");
 }
@@ -220,6 +222,7 @@ export async function submitAdminSeason(event) {
   try {
     const startDate = $("#adminSeasonStartDate")?.value;
     const result = await request("/admin/api/seasons", { method: "POST", body: JSON.stringify({ start_date: startDate }) });
+    invalidateSeasonData();
     mergeBootstrap(result);
     form.reset();
     showMessage("#adminMessage", result.message || "Season created.", "success");

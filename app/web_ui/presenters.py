@@ -11,6 +11,8 @@ from psycopg2.pool import ThreadedConnectionPool
 
 from app.modules.games.elo import DEFAULT_ELO, LEAGUE_MIN_ELO
 from app.modules.players.service import Service as PlayerService
+from app.modules.seasons.errors import NoSeasonError
+from app.modules.seasons.repository import utc_today
 
 
 logger = logging.getLogger(__name__)
@@ -38,7 +40,7 @@ def safe_datetime(value: Any) -> datetime:
     elif isinstance(value, str):
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     else:
-        return datetime.now()
+        parsed = datetime.now(timezone.utc)
 
     if parsed.tzinfo is not None:
         parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
@@ -72,10 +74,18 @@ def serialize_player(player: dict[str, Any]) -> dict[str, Any]:
 
 
 def serialize_season(season: dict[str, Any]) -> dict[str, Any]:
+    today = utc_today()
+    if season["start_date"] > today:
+        status = "scheduled"
+    elif season["end_date"] is not None and season["end_date"] < today:
+        status = "closed"
+    else:
+        status = "current"
     return {
         "id": as_int(season.get("id")),
         "start_date": safe_date(season.get("start_date")),
         "end_date": safe_date(season.get("end_date")),
+        "status": status,
     }
 
 
@@ -124,6 +134,8 @@ def current_elo_for_user(
     with PlayerService(db_pool, conn=conn) as players:
         try:
             return players.get_player_current_elo(int(user["id"]), season_id=season_id)
+        except NoSeasonError:
+            return None
         except Exception:
             logger.exception("Failed to load current ELO for user %s", user.get("id"))
             try:

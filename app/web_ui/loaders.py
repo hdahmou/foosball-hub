@@ -10,6 +10,7 @@ from psycopg2.pool import ThreadedConnectionPool
 from app.db.pool import db_connection
 from app.modules.games.service import Service as GameService
 from app.modules.players.service import Service as PlayerService
+from app.modules.seasons.errors import NoSeasonError
 from app.modules.seasons.service import Service as SeasonService
 from app.web_ui.analytics import build_private_dashboard
 from app.web_ui.presenters import serialize_season, session_payload
@@ -34,7 +35,11 @@ def load_bootstrap(
     """The home and recording pages always use the current season."""
     with db_connection(db_pool) as conn, GameService(conn=conn) as games:
         payload, players = load_seasons_and_players(conn, user)
-        return payload, players, games.get_all_games_summary(season_id=None)
+        try:
+            summaries = games.get_all_games_summary()
+        except NoSeasonError:
+            summaries = []
+        return payload, players, summaries
 
 
 def load_private_dashboard(db_pool: ThreadedConnectionPool, season_id: int | None) -> dict[str, Any]:

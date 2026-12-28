@@ -3,7 +3,7 @@ import { $, $$, closeModal, escapeHtml, hideMessage, openModal, setText, showMes
 import { applySessionPayload, renderSession } from "./session.js";
 import { avatarSvg, refreshAvatars } from "./avatars.js";
 import { actionIcon } from "./action-icons.js";
-import { ACTION_LABELS, ACTIONS, IMPACTS, SELECT_IDS, STORAGE, STRICT_GAME_TYPE, STRICT_TARGET, state } from "./state.js";
+import { ACTION_LABELS, ACTIONS, IMPACTS, SELECT_IDS, STORAGE, STRICT_GAME_TYPE, STRICT_TARGET, currentSeason, state } from "./state.js";
 import { asNumber, formatClock, getPlayer, playerId, playerName } from "./utils.js";
 import { setBusy, toast } from "./ui.js";
 import { track } from "./telemetry.js";
@@ -193,13 +193,15 @@ function renderSetupAssignments() {
   const duplicateSet = new Set(duplicateIds.map(String));
   const blueCards = ["blue_attack", "blue_defense"].map((key) => roleSlotMarkup(key, ids, duplicateSet)).join("");
   const redCards = ["red_defense", "red_attack"].map((key) => roleSlotMarkup(key, ids, duplicateSet)).join("");
-  const valid = setupLooksValid();
+  const active = currentSeason();
+  const valid = active && setupLooksValid();
+  const warning = active ? "Choose four different players before starting." : "No season is active today.";
   container.innerHTML = `
     <div class="setup-table-builder">
       <div class="setup-team-row blue-row" aria-label="Blue team slots">${blueCards}</div>
       <div class="setup-team-row red-row" aria-label="Red team slots">${redCards}</div>
     </div>
-    ${valid ? "" : `<div class="setup-warning">Choose four different players before starting.</div>`}
+    ${valid ? "" : `<div class="setup-warning">${warning}</div>`}
   `;
   const startButton = $("#startGameButton");
   const balanceButton = $("#balanceTeamsButton");

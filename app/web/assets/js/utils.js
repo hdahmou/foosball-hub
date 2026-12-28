@@ -87,6 +87,8 @@ export function playerName(playerOrId) {
 }
 
 export function seasonLabel(season) {
-  if (!season) return "Current season";
-  return `${season.start_date || "?"}${season.end_date ? ` → ${season.end_date}` : " → now"}`;
+  const dates = season.end_date ? `${season.start_date} → ${season.end_date}` : `From ${season.start_date}`;
+  if (season.status === "current") return `Current season · ${dates}`;
+  if (season.status === "scheduled") return `Scheduled · ${dates}`;
+  return dates;
 }

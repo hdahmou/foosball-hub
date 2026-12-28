@@ -56,6 +56,17 @@ export const state = {
   },
 };
 
+export function currentSeason() {
+  return state.seasons.find((season) => season.status === "current");
+}
+
+export function invalidateSeasonData() {
+  state.loaded.home = false;
+  state.loaded.record = false;
+  state.loaded.private = false;
+  state.loaded.admin = false;
+}
+
 export function setActionCatalog(actionTypes = []) {
   const normalized = actionTypes.map((actionType) => normalizeActionType(actionType));
   state.actionTypes = normalized;

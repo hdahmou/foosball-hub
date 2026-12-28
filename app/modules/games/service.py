@@ -12,7 +12,7 @@ from app.modules.games.errors import InvalidMessageError, NotFoundError
 from app.modules.games.parser import parse_game_string
 from app.modules.games.repository import Repository
 from app.modules.games.role_metrics import build_role_usage_by_player_game
-from app.modules.seasons.repository import get_selected_season, season_contains_datetime
+from app.modules.seasons.repository import get_selected_season, utc_today
 
 
 REDACTED_PLAYER_NAME = "REDACTED"
@@ -38,6 +38,7 @@ class Service(BaseService[Repository]):
         self.action_catalog = action_catalog
 
     def add_game(self, b64_message: str, registered_by_player_id: int | None = None) -> int:
+        today = utc_today()
         try:
             self.repository.acquire_advisory_lock()
             message_id = self.repository.insert_user_message(b64_message)
@@ -54,16 +55,17 @@ class Service(BaseService[Repository]):
             )
             red_score, blue_score = self._calculate_scores(game_actions, action_catalog)
             game_date = parsed_game["game_date"]
-            latest_season = get_selected_season(self.repository)
-
-            if not season_contains_datetime(latest_season, game_date):
-                raise InvalidMessageError("Game date does not fit in the latest season")
+            season = get_selected_season(self.repository, today=today)
+            if not season["start_date"] <= game_date.date() <= today:
+                raise InvalidMessageError(
+                    f"Game date must be between {season['start_date']} and {today} (UTC)"
+                )
 
             game_duration = parsed_game.get("game_duration") or game_actions[-1]["offset_time"]
             game_id = self.repository.insert_game_entry(
                 game_type=parsed_game["game_type"],
                 game_date=game_date,
-                season_id=latest_season["id"],
+                season_id=season["id"],
                 red_score=red_score,
                 blue_score=blue_score,
                 game_duration=game_duration,
@@ -92,7 +94,7 @@ class Service(BaseService[Repository]):
 
             updated_elo_scores = build_updated_elo_scores(
                 repository=self.repository,
-                season_id=latest_season["id"],
+                season_id=season["id"],
                 from_datetime=game_date,
             )
             self.repository.update_player_game_elo_scores(updated_elo_scores)

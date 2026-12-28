@@ -1,4 +1,5 @@
 import unittest
+from datetime import date
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -8,6 +9,7 @@ from psycopg2.pool import ThreadedConnectionPool
 from app.admin.router import AdminPlayerRoleRequest, update_player_admin_role
 from app.modules.games.service import Service as GameService
 from app.modules.players.service import Service as PlayerService
+from app.modules.seasons.errors import NoSeasonError
 from app.modules.seasons.service import Service as SeasonService
 from app.web_ui.router import home_bootstrap, private_dashboard, record_bootstrap
 
@@ -21,7 +23,7 @@ class BootstrapConnectionTests(unittest.TestCase):
             "is_competitive": True,
             "is_admin": True,
         }
-        self.enterContext(patch.object(SeasonService, "list_seasons", return_value=[]))
+        self.seasons = self.enterContext(patch.object(SeasonService, "list_seasons", return_value=[]))
         self.enterContext(patch.object(PlayerService, "get_players", return_value=[self.user]))
         self.elo = self.enterContext(patch.object(PlayerService, "get_player_current_elo", return_value=1000.0))
         self.games = self.enterContext(patch.object(GameService, "get_all_games_summary", return_value=[]))
@@ -52,6 +54,28 @@ class BootstrapConnectionTests(unittest.TestCase):
         self.pool.getconn.return_value.rollback.assert_called_once_with()
         self.assertNotIn("current_elo", payload["me"]["user"])
         self.assertEqual(payload["players"][0]["games_played"], 1)
+
+    @patch("app.web_ui.presenters.utc_today", return_value=date(2026, 5, 1))
+    def test_season_labels_include_both_boundary_days(self, _today):
+        self.seasons.return_value = [
+            {"id": 3, "start_date": date(2026, 5, 2), "end_date": None},
+            {"id": 2, "start_date": date(2026, 5, 1), "end_date": date(2026, 5, 1)},
+            {"id": 1, "start_date": date(2026, 4, 1), "end_date": date(2026, 4, 30)},
+        ]
+        payload = record_bootstrap(user=self.user, db_pool=self.pool)
+        self.assertEqual([s["status"] for s in payload["seasons"]], ["scheduled", "current", "closed"])
+
+    def test_bootstrap_before_first_season_keeps_session_without_ratings_or_games(self):
+        self.seasons.return_value = [{"id": 1, "start_date": date.max, "end_date": None}]
+        self.elo.side_effect = NoSeasonError()
+        self.games.side_effect = NoSeasonError()
+        with self.assertNoLogs("app.web_ui.presenters", level="ERROR"):
+            payload = record_bootstrap(user=self.user, db_pool=self.pool)
+
+        self.assertTrue(payload["me"]["authenticated"])
+        self.assertNotIn("current_elo", payload["me"]["user"])
+        self.assertEqual(payload["seasons"][0]["status"], "scheduled")
+        self.assertEqual(payload["players"][0]["games_played"], 0)
 
     def test_dashboard_returns_connection_when_last_service_fails(self):
         self.games.side_effect = RuntimeError("game lookup failed")

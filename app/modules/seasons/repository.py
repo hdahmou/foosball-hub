@@ -1,12 +1,16 @@
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 import psycopg2.extras
 
 from app.db.repository import BaseRepository
 from app.modules.seasons.errors import NoSeasonError, NotFoundError
+
+
+def utc_today() -> date:
+    return datetime.now(UTC).date()
 
 
 class SeasonRepositoryMixin(BaseRepository):
@@ -26,6 +30,7 @@ class SeasonRepositoryMixin(BaseRepository):
             cursor.close()
 
     def get_latest_season(self) -> dict[str, Any] | None:
+        """Return the last season on the schedule, even if it hasn't started."""
         cursor = self.dict_cursor()
         try:
             cursor.execute(
@@ -39,6 +44,21 @@ class SeasonRepositoryMixin(BaseRepository):
             return cursor.fetchone()
         finally:
             cursor.close()
+
+    def get_season_for_date(self, day: date) -> dict[str, Any] | None:
+        with self.dict_cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT id, start_date, end_date
+                FROM season
+                WHERE start_date <= %(day)s
+                  AND (end_date IS NULL OR end_date >= %(day)s)
+                ORDER BY start_date DESC, id DESC
+                LIMIT 1
+                """,
+                {"day": day},
+            )
+            return cursor.fetchone()
 
     def get_season_by_id(self, season_id: int) -> dict[str, Any] | None:
         cursor = self.dict_cursor()
@@ -168,26 +188,19 @@ class SeasonalEloRepositoryMixin(SeasonRepositoryMixin):
 def get_selected_season(
     repository: SeasonRepositoryMixin,
     season_id: int | None = None,
+    *,
+    today: date | None = None,
 ) -> dict[str, Any]:
     if season_id is None:
-        season = repository.get_latest_season()
+        season = repository.get_season_for_date(today or utc_today())
         if season is None:
-            raise NoSeasonError("No season configured")
+            raise NoSeasonError("No season is active today")
         return season
 
     season = repository.get_season_by_id(season_id)
     if season is None:
         raise NotFoundError("Season not found")
     return season
-
-
-def season_contains_datetime(season: dict[str, Any], value: datetime) -> bool:
-    current_day = value.date()
-    if current_day < season["start_date"]:
-        return False
-    if season["end_date"] is not None and current_day > season["end_date"]:
-        return False
-    return True
 
 
 class Repository(SeasonalEloRepositoryMixin):
@@ -227,7 +240,7 @@ class Repository(SeasonalEloRepositoryMixin):
                 """
                 UPDATE game
                 SET fk_season = %s
-                WHERE start_time::date >= %s
+                WHERE start_time >= (%s::timestamp AT TIME ZONE 'UTC')
                 """,
                 (season_id, start_date),
             )

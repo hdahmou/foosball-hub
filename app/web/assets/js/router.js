@@ -6,7 +6,7 @@ import { loadHomeBootstrap } from "./home.js";
 import { loadRecordBootstrap, renderRecordPreview } from "./record.js";
 import { loadPrivateDashboard, populateStatsSeasonSelect, renderPrivateLocked, setStatsPanel } from "./stats.js";
 import { loadAccountSettings, openLogin } from "./session.js";
-import { state } from "./state.js";
+import { invalidateSeasonData, state } from "./state.js";
 import { afterNextPaint, refreshFocusableState, toast } from "./ui.js";
 import { beginPageView, track } from "./telemetry.js";
 
@@ -59,7 +59,15 @@ function typesetMath(root) {
   mathJax.typesetPromise(root ? [root] : undefined).catch(() => {});
 }
 
+let lastPageDay;
+
 export async function renderRoute(route = routeFromLocation(), { force = false } = {}) {
+  // A tab can stay open across a season change at midnight UTC.
+  const today = new Date().toISOString().slice(0, 10);
+  if (lastPageDay !== today) {
+    invalidateSeasonData();
+    lastPageDay = today;
+  }
   if (route === "/stats") route = "/stats/global";
   const requestedPlayer = new URLSearchParams(window.location.search).get("player");
   if (route === "/stats/player" && requestedPlayer) state.pendingProfileId = requestedPlayer;
@@ -142,9 +150,6 @@ export async function renderRoute(route = routeFromLocation(), { force = false }
 }
 
 export async function refreshCurrentPage() {
-  state.loaded.home = false;
-  state.loaded.record = false;
-  state.loaded.private = false;
-  state.loaded.admin = false;
+  invalidateSeasonData();
   await renderRoute(state.route, { force: true });
 }

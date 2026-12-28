@@ -2,7 +2,7 @@ import { request, statsSeasonQuery } from "./api.js";
 import { $, $$, escapeHtml, hideMessage, openModal, closeModal, showMessage, setText } from "./dom.js";
 import { avatarSvg, refreshAvatars } from "./avatars.js";
 import { actionIcon } from "./action-icons.js";
-import { ACTION_LABELS, IMPACTS, state } from "./state.js";
+import { ACTION_LABELS, IMPACTS, currentSeason, state } from "./state.js";
 import { leagueBadge } from "./ui.js";
 import { asNumber, formatDate, formatDuration, formatRelativeSeconds, formatScorePair, percentage, playerId, playerName, roundedElo, seasonLabel, signedNumber } from "./utils.js";
 import { renderPartnershipNetworkChart, renderProfileChart, resizeCharts } from "./charts.js";
@@ -15,20 +15,12 @@ export function statsSeasonQueryString() {
 export function populateStatsSeasonSelect() {
   const select = $("#statsSeasonSelect");
   if (!select) return;
-  if (!state.seasons.length) {
-    select.innerHTML = `<option value="">Current season</option>`;
-    state.selectedStatsSeasonId = "";
-    return;
-  }
-
-  const previous = state.selectedStatsSeasonId;
-  const options = state.seasons.map((season) => `<option value="${escapeHtml(season.id)}">${escapeHtml(seasonLabel(season))}</option>`).join("");
-  select.innerHTML = options;
-  if (previous && state.seasons.some((season) => String(season.id) === String(previous))) {
-    select.value = previous;
-  } else {
-    select.value = String(state.seasons[0].id);
-  }
+  const history = state.seasons.filter((season) => season.status === "closed");
+  // An empty value lets the server resolve the current season on each request.
+  select.innerHTML = `<option value="">${currentSeason() ? "Current season" : "No active season"}</option>` +
+    history.map((season) => `<option value="${escapeHtml(season.id)}">${escapeHtml(seasonLabel(season))}</option>`).join("");
+  select.value = state.selectedStatsSeasonId;
+  if (select.selectedIndex < 0) select.value = "";
   state.selectedStatsSeasonId = select.value;
 }
 
@@ -39,6 +31,12 @@ export function renderPrivateLocked() {
 
 export async function loadPrivateDashboard({ force = false, panel = state.statsPanel } = {}) {
   if (panel) state.statsPanel = panel;
+  if (!state.selectedStatsSeasonId && !currentSeason()) {
+    $("#privateLocked")?.classList.add("hidden");
+    $("#privateDashboard")?.classList.add("hidden");
+    showMessage("#privateStatsMessage", "No season is active today.");
+    return;
+  }
   if (state.loaded.private && !force) {
     renderPrivateDashboard();
     return;

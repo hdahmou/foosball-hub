@@ -11,8 +11,8 @@ class PlayerLeaderboardTests(unittest.TestCase):
     def test_profile_and_session_show_the_same_start_before_playing(self):
         service = Service.__new__(Service)
         repository = service.repository = Mock(spec=Repository)
-        repository.get_latest_season.return_value = {"id": 7}
-        repository.list_seasons.return_value = [{"id": 7}, {"id": 6}, {"id": 2}]
+        repository.get_season_for_date.return_value = {"id": 7}
+        repository.list_seasons.return_value = [{"id": 8}, {"id": 7}, {"id": 6}, {"id": 2}]
         alice = {"id": 1, "username": "Alice", "is_competitive": True}
         repository.get_player_profile_meta.return_value = alice
         repository.get_players.return_value = [alice, {"id": 2, "username": "Bob", "is_competitive": True}]
@@ -26,6 +26,18 @@ class PlayerLeaderboardTests(unittest.TestCase):
         self.assertEqual(profile["ranking"], {"rank": 1, "elo": 1195, "elo_history": [1195]})
         self.assertEqual(service.get_player_current_elo(1), 1195)
         repository.get_peak_elos.assert_called_with(6, [1])
+        repository.get_latest_season.assert_not_called()
+
+    def test_explicit_leaderboard_uses_requested_season(self):
+        service = Service.__new__(Service)
+        repository = service.repository = Mock(spec=Repository)
+        repository.get_season_by_id.return_value = {"id": 2}
+
+        service.get_players_elo(season_id=2)
+
+        repository.get_season_by_id.assert_called_once_with(2)
+        repository.get_players_elo.assert_called_once_with(2)
+        repository.get_season_for_date.assert_not_called()
 
     def test_balancing_uses_inherited_ratings_only_for_competitive_players(self):
         with patch("app.web_ui.router.PlayerService") as service:

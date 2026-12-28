@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import string
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 
@@ -61,6 +61,7 @@ def parse_game_string(b64_message: str) -> dict[str, object]:
         game_duration = action["offset_time"]
         game_actions.append(action)
 
+    # The compact format stores UTC components without a timezone offset.
     date_obj = datetime(
         parsed["year"],
         parsed["month"],
@@ -68,6 +69,7 @@ def parse_game_string(b64_message: str) -> dict[str, object]:
         parsed["hour"],
         parsed["minute"],
         parsed["seconds"],
+        tzinfo=UTC,
     )
     players_initial_position = [
         {"id": parsed["id1"], "side": "red", "position": "attack"},

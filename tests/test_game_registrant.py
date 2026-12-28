@@ -1,15 +1,22 @@
 import unittest
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from app.modules.games.action_catalog import ActionCatalog, ActionType
 from app.modules.games.errors import InvalidMessageError
 from app.modules.games.service import Service
+from app.modules.seasons.errors import NoSeasonError
 from app.web_ui.schemas import LiveActionRequest, LiveGameRequest
 
 
 class GameRegistrantTests(unittest.TestCase):
+    def setUp(self):
+        self.today = self.enterContext(patch("app.modules.games.service.utc_today", return_value=date(2026, 5, 1)))
+        self.service = Service.__new__(Service)
+        self.service.repository = self.repository = _FakeRepository()
+        self.service.action_catalog = _test_catalog()
+
     def test_schema_has_nullable_game_registrant_foreign_key(self):
         schema = (Path(__file__).resolve().parents[1] / "database" / "sql_db_creation.sql").read_text()
 
@@ -17,33 +24,63 @@ class GameRegistrantTests(unittest.TestCase):
         self.assertIn("foreign KEY (fk_registered_by_player) references player (id) on delete set null", schema)
 
     def test_service_passes_registered_player_to_game_insert(self):
-        service = Service.__new__(Service)
-        repository = _FakeRepository()
-        service.repository = repository
-        service.action_catalog = _test_catalog()
-
-        game_id = service.add_game(_live_game_request().encode(), registered_by_player_id=42)
+        game_id = self.service.add_game(_live_game_request().encode(), registered_by_player_id=42)
 
         self.assertEqual(game_id, 99)
-        self.assertEqual(repository.inserted_registered_by_player_id, 42)
-        self.assertEqual(repository.events, ["lock", "insert_message", "update_elo", "commit"])
+        self.assertEqual(self.repository.inserted_registered_by_player_id, 42)
+        self.assertEqual(self.repository.events, ["lock", "insert_message", "update_elo", "commit"])
+
+    def test_backdated_game_uses_submission_day_to_resolve_season(self):
+        request = _live_game_request()
+        request.started_at = datetime(2026, 1, 1)
+        self.service.add_game(request.encode())
+
+        self.repository.get_season_for_date.assert_called_once_with(date(2026, 5, 1))
+        self.assertEqual(self.repository.inserted_season_id, 5)
+        self.assertEqual(self.repository.inserted_game_date, datetime(2026, 1, 1, tzinfo=UTC))
+        self.today.assert_called_once()
+
+    def test_rollover_rejects_previous_day_and_accepts_midnight_utc(self):
+        self.today.return_value = date(2026, 5, 2)
+        self.repository.get_season_for_date.return_value = {
+            "id": 6, "start_date": date(2026, 5, 2), "end_date": None,
+        }
+        request = _live_game_request()
+        request.started_at = datetime.fromisoformat("2026-05-02T01:58:00+02:00")
+        with self.assertRaises(InvalidMessageError):
+            self.service.add_game(request.encode())
+        self.assertEqual(self.repository.events, ["lock", "insert_message", "rollback"])
+
+        request.started_at = datetime.fromisoformat("2026-05-02T02:00:00+02:00")
+        self.service.add_game(request.encode())
+        self.assertEqual(self.repository.inserted_season_id, 6)
+        self.assertEqual(self.repository.inserted_game_date, datetime(2026, 5, 2, tzinfo=UTC))
+
+    def test_future_day_rejected_with_or_without_a_scheduled_season(self):
+        request = _live_game_request()
+        request.started_at = datetime(2026, 5, 2)
+        for end_date in (None, date(2026, 5, 1), date(2026, 5, 7)):
+            with self.subTest(end_date=end_date):
+                self.repository.get_season_for_date.return_value["end_date"] = end_date
+                self.repository.events.clear()
+                with self.assertRaises(InvalidMessageError):
+                    self.service.add_game(request.encode())
+                self.assertEqual(self.repository.events, ["lock", "insert_message", "rollback"])
+
+    def test_rejects_game_when_no_season_covers_submission_day(self):
+        self.repository.get_season_for_date.return_value = None
+        with self.assertRaises(NoSeasonError):
+            self.service.add_game(_live_game_request().encode())
+        self.assertEqual(self.repository.events, ["lock", "insert_message", "rollback"])
 
     def test_invalid_game_rolls_back_locked_transaction(self):
-        service = Service.__new__(Service)
-        service.repository = _FakeRepository()
-
         with patch("app.modules.games.service.parse_game_string", return_value={"game_actions": []}):
             with self.assertRaises(InvalidMessageError):
-                service.add_game("encoded")
+                self.service.add_game("encoded")
 
-        self.assertEqual(service.repository.events, ["lock", "insert_message", "rollback"])
+        self.assertEqual(self.repository.events, ["lock", "insert_message", "rollback"])
 
     def test_service_scores_with_injected_action_catalog(self):
-        service = Service.__new__(Service)
-        repository = _FakeRepository()
-        service.repository = repository
-        service.action_catalog = _test_catalog()
-
         parsed_game = _parsed_game()
         parsed_game["game_actions"] = [
             {"name": "gamelle_lob", "side": "red", "position": "attack", "offset_time": 1},
@@ -54,25 +91,22 @@ class GameRegistrantTests(unittest.TestCase):
         ]
 
         with patch("app.modules.games.service.parse_game_string", return_value=parsed_game):
-            service.add_game("encoded")
+            self.service.add_game("encoded")
 
-        self.assertEqual(repository.inserted_red_score, 10)
-        self.assertEqual(repository.inserted_blue_score, -2)
+        self.assertEqual(self.repository.inserted_red_score, 10)
+        self.assertEqual(self.repository.inserted_blue_score, -2)
 
     def test_service_accepts_encoded_game_without_registrant(self):
-        service = Service.__new__(Service)
-        service.repository = _FakeRepository()
-        service.action_catalog = _test_catalog()
-
-        game_id = service.add_game(_live_game_request().encode())
+        game_id = self.service.add_game(_live_game_request().encode())
 
         self.assertEqual(game_id, 99)
-        self.assertIsNone(service.repository.inserted_registered_by_player_id)
+        self.assertIsNone(self.repository.inserted_registered_by_player_id)
+        self.assertEqual(self.repository.inserted_season_id, 5)
 
 
 def _parsed_game():
     return {
-        "game_date": datetime(2026, 5, 1, 20, 15),
+        "game_date": datetime(2026, 5, 1, 20, 15, tzinfo=UTC),
         "game_type": 0,
         "game_duration": 30,
         "game_actions": [
@@ -107,6 +141,9 @@ def _live_game_request():
 class _FakeRepository:
     def __init__(self):
         self.events = []
+        self.get_season_for_date = Mock(return_value={
+            "id": 5, "start_date": date(2026, 1, 1), "end_date": date(2026, 5, 1),
+        })
         self.inserted_registered_by_player_id = None
         self.inserted_red_score = None
         self.inserted_blue_score = None
@@ -123,9 +160,6 @@ class _FakeRepository:
     def insert_user_message(self, message):
         self.events.append("insert_message")
         return 7
-
-    def get_latest_season(self):
-        return {"id": 5, "start_date": date(2026, 1, 1), "end_date": None}
 
     def list_elo_history_rows(self, from_datetime, season_id):
         return []
@@ -146,6 +180,8 @@ class _FakeRepository:
         self.events.append("update_elo")
 
     def insert_game_entry(self, **kwargs):
+        self.inserted_season_id = kwargs["season_id"]
+        self.inserted_game_date = kwargs["game_date"]
         self.inserted_registered_by_player_id = kwargs["registered_by_player_id"]
         self.inserted_red_score = kwargs["red_score"]
         self.inserted_blue_score = kwargs["blue_score"]
