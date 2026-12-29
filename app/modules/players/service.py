@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from fractions import Fraction
 from typing import Any
 
@@ -18,6 +19,7 @@ from app.modules.players.auth import (
 )
 from app.modules.players.errors import (
     AuthenticationError,
+    CompetitiveCooldownError,
     DuplicateUsernameError,
     NotFoundError,
     ValidationError,
@@ -27,6 +29,11 @@ from app.modules.seasons.repository import get_selected_season
 
 
 REDACTED_PLAYER_NAME = "REDACTED"
+COMPETITIVE_COOLDOWN = timedelta(days=7)
+
+
+def _competitive_available_at(switched_at: datetime) -> datetime:
+    return switched_at.astimezone(UTC) + COMPETITIVE_COOLDOWN
 
 
 def _display_username(row: dict[str, Any], username_key: str, active_key: str) -> str:
@@ -188,17 +195,33 @@ class Service(BaseService[Repository]):
         if not is_password_supported_by_bcrypt(password):
             raise ValidationError(f"Password cannot be longer than {BCRYPT_MAX_PASSWORD_BYTES} bytes")
 
-    def update_competitive_status(self, player_id: int, is_competitive: bool) -> None:
+    def get_competitive_available_at(self, player_id: int) -> datetime | None:
+        """Return the end of an active cooldown, or None if the player can switch now."""
+        last_switch = self.repository.get_last_competitive_switch(player_id)
+        if last_switch is None:
+            return None
+        available_at = _competitive_available_at(last_switch)
+        return available_at if available_at > datetime.now(UTC) else None
+
+    def update_competitive_status(self, player_id: int, is_competitive: bool) -> datetime | None:
         try:
-            updated = self.repository.update_competitive_status(player_id, is_competitive)
-            if not updated:
+            # Read history after taking the lock so we see any switch we waited for.
+            current = self.repository.lock_competitive_status(player_id)
+            if current is None:
                 raise NotFoundError("User not found")
 
-            self.repository.log_competitive_switch(player_id, is_competitive)
+            available_at = self.get_competitive_available_at(player_id)
+            if current != is_competitive:
+                if available_at is not None:
+                    raise CompetitiveCooldownError(available_at)
+                switched_at = self.repository.update_competitive_status(player_id, is_competitive)
+                available_at = _competitive_available_at(switched_at)
+
             self.repository.commit()
-        except Exception as exc:
+            return available_at
+        except Exception:
             self.repository.rollback()
-            raise exc
+            raise
 
     def update_admin_status(self, player_id: int, is_admin: bool, *, actor_player_id: int | None = None) -> None:
         if actor_player_id is not None and int(actor_player_id) == int(player_id) and not is_admin:

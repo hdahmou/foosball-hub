@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from app.modules.seasons.repository import SeasonRepositoryMixin
@@ -239,16 +240,39 @@ class Repository(SeasonRepositoryMixin):
         finally:
             cursor.close()
 
-    def update_competitive_status(self, player_id: int, is_competitive: bool) -> bool:
-        cursor = self.cursor()
-        try:
+    def lock_competitive_status(self, player_id: int) -> bool | None:
+        with self.cursor() as cursor:
+            cursor.execute(
+                "SELECT is_competitive FROM player WHERE id = %s AND is_active FOR UPDATE",
+                (player_id,),
+            )
+            row = cursor.fetchone()
+            return row[0] if row else None
+
+    def get_last_competitive_switch(self, player_id: int) -> datetime | None:
+        with self.cursor() as cursor:
+            cursor.execute(
+                "SELECT MAX(switch_at) FROM competitive_flag_switch WHERE fk_player = %s",
+                (player_id,),
+            )
+            return cursor.fetchone()[0]
+
+    def update_competitive_status(self, player_id: int, is_competitive: bool) -> datetime:
+        """Update the locked player and return the time recorded for this switch."""
+        with self.cursor() as cursor:
             cursor.execute(
                 "UPDATE player SET is_competitive = %s WHERE id = %s",
                 (is_competitive, player_id),
             )
-            return cursor.rowcount > 0
-        finally:
-            cursor.close()
+            cursor.execute(
+                """
+                INSERT INTO competitive_flag_switch (fk_player, new_state, switch_at)
+                VALUES (%s, %s, statement_timestamp())
+                RETURNING switch_at
+                """,
+                (player_id, is_competitive),
+            )
+            return cursor.fetchone()[0]
 
     def update_admin_status(self, player_id: int, is_admin: bool) -> bool:
         cursor = self.cursor()
@@ -278,18 +302,5 @@ class Repository(SeasonRepositoryMixin):
             cursor.execute("SELECT COUNT(*) AS count FROM player WHERE is_active = true AND is_admin = true")
             result = cursor.fetchone()
             return int(result["count"] if result else 0)
-        finally:
-            cursor.close()
-
-    def log_competitive_switch(self, player_id: int, is_competitive: bool) -> None:
-        cursor = self.cursor()
-        try:
-            cursor.execute(
-                """
-                INSERT INTO competitive_flag_switch (fk_player, new_state)
-                VALUES (%s, %s)
-                """,
-                (player_id, is_competitive),
-            )
         finally:
             cursor.close()

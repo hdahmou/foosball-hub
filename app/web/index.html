@@ -467,10 +467,11 @@
             <article class="card account-card settings-card" data-settings-panel="competitive">
               <div class="card-heading"><div><p class="eyebrow">Ranking visibility</p><h3>Competitive mode</h3></div></div>
               <label class="switch-row">
-                <input id="competitiveToggle" type="checkbox" />
+                <input id="competitiveToggle" type="checkbox" aria-describedby="competitiveHint" disabled />
                 <span>
                   <strong>Competitive player</strong>
-                  <small>Show this player in ELO rankings. Turn it off for casual-only players.</small>
+                  <small>Show your name in the ELO rankings. Your rating still updates in casual mode.</small>
+                  <small id="competitiveHint" role="status"></small>
                 </span>
               </label>
             </article>

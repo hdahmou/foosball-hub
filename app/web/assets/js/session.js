@@ -1,12 +1,13 @@
 import { request } from "./api.js";
-import { $, $$, hideMessage, showMessage, openModal, closeModal, escapeHtml } from "./dom.js";
+import { $, $$, hideMessage, showMessage, openModal, closeModal, escapeHtml, setText } from "./dom.js";
 import { avatarSvg, refreshAvatars } from "./avatars.js";
 import { state } from "./state.js";
-import { playerName, roundedElo } from "./utils.js";
+import { formatDate, playerName, roundedElo } from "./utils.js";
 import { leagueBadge, setBusy, toast } from "./ui.js";
 import { track } from "./telemetry.js";
 
 let onSessionChanged = async () => {};
+let competitiveTimer;
 
 export function setSessionChangeHandler(handler) {
   onSessionChanged = typeof handler === "function" ? handler : async () => {};
@@ -121,13 +122,26 @@ export function renderAccountPanel() {
     refreshAvatars(identity);
   }
 
-  const toggle = $("#competitiveToggle");
-  if (toggle) {
-    toggle.checked = Boolean(state.me?.is_competitive);
-    toggle.disabled = !state.authenticated;
-  }
+  renderCompetitiveToggle();
 }
 
+function renderCompetitiveToggle() {
+  clearTimeout(competitiveTimer);
+  const toggle = $("#competitiveToggle");
+  if (!toggle) return;
+  const days = state.me?.competitive_cooldown_days;
+  const availableAt = state.me?.competitive_available_at;
+  const remaining = availableAt ? Date.parse(availableAt) - Date.now() : 0;
+  toggle.checked = Boolean(state.me?.is_competitive);
+  toggle.disabled = !state.authenticated || !days || remaining > 0;
+  if (!toggle.disabled) toggle.removeAttribute("aria-disabled");
+  if (remaining > 0) {
+    setText("#competitiveHint", `You can change this setting again on ${formatDate(availableAt)}.`);
+    competitiveTimer = setTimeout(renderCompetitiveToggle, remaining + 1);
+  } else {
+    setText("#competitiveHint", days ? `After each change, you’ll need to wait ${days} days to switch again.` : "");
+  }
+}
 
 export async function loadAccountSettings() {
   hideMessage("#accountMessage");
@@ -153,7 +167,6 @@ export async function loadAccountSettings() {
 export async function submitCompetitiveToggle(event) {
   if (!state.authenticated) return;
   const toggle = event.target;
-  const previous = !toggle.checked;
   toggle.disabled = true;
   hideMessage("#accountMessage");
   try {
@@ -169,10 +182,9 @@ export async function submitCompetitiveToggle(event) {
     await onSessionChanged({ keepRoute: true });
   } catch (error) {
     track("ui.error", { context: "account.competitive_change" });
-    toggle.checked = previous;
+    // Another tab may already have changed the setting and started a cooldown.
+    await loadAccountSettings();
     showMessage("#accountMessage", `Could not update competitive mode: ${error.message}`, "error");
-  } finally {
-    toggle.disabled = false;
   }
 }
 

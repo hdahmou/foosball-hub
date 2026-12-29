@@ -10,7 +10,7 @@ from psycopg2.extensions import connection
 from psycopg2.pool import ThreadedConnectionPool
 
 from app.modules.games.elo import DEFAULT_ELO, LEAGUE_MIN_ELO
-from app.modules.players.service import Service as PlayerService
+from app.modules.players.service import COMPETITIVE_COOLDOWN, Service as PlayerService
 from app.modules.seasons.errors import NoSeasonError
 from app.modules.seasons.repository import utc_today
 
@@ -158,3 +158,16 @@ def session_payload(
         "user": user_payload(user, current_elo=elo),
         "league_min_elo": LEAGUE_MIN_ELO,
     }
+
+
+def account_payload(
+    conn: connection,
+    user: dict[str, Any],
+    competitive_available_at: datetime | None,
+) -> dict[str, Any]:
+    payload = session_payload(conn=conn, user=user)
+    payload["user"].update(
+        competitive_available_at=competitive_available_at,
+        competitive_cooldown_days=COMPETITIVE_COOLDOWN.days,
+    )
+    return payload

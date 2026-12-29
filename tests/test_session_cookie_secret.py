@@ -1,5 +1,6 @@
 import os
 import unittest
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -10,6 +11,7 @@ from fastapi.testclient import TestClient
 from app.admin.router import router as admin_router
 from app.core.config import get_settings
 from app.modules.games.elo import LEAGUE_MIN_ELO
+from app.modules.players.errors import CompetitiveCooldownError
 from app.web_ui.router import router as web_router
 from app.web_ui.security import (
     SESSION_COOKIE_NAME,
@@ -97,9 +99,12 @@ class SessionCookieSecretTests(unittest.TestCase):
 
     def test_optional_user_uses_live_player_profile(self):
         self.client.cookies.set(SESSION_COOKIE_NAME, create_session_token(7, COOKIE_SECRET))
-        response = self.client.get("/web/me")
+        with patch("app.web_ui.router.PlayerService.get_competitive_available_at", return_value=None) as cooldown:
+            response = self.client.get("/web/me")
 
-        self.assertEqual(response.json(), {"authenticated": True, "user": self.user, "league_min_elo": LEAGUE_MIN_ELO})
+        cooldown.assert_called_once_with(7)
+        expected = {**self.user, "competitive_available_at": None, "competitive_cooldown_days": 7}
+        self.assertEqual(response.json(), {"authenticated": True, "user": expected, "league_min_elo": LEAGUE_MIN_ELO})
         self.assertNotIn("set-cookie", response.headers)
         self.repository.get_player_profile_meta.assert_called_once_with(7)
         self.repository.close.assert_called_once_with()
@@ -151,14 +156,35 @@ class SessionCookieSecretTests(unittest.TestCase):
 
     def test_competitive_update_does_not_reissue_cookie(self):
         self.client.cookies.set(SESSION_COOKIE_NAME, create_session_token(7, COOKIE_SECRET))
+        available_at = datetime(2027, 1, 2, 15, 30, tzinfo=UTC)
         with (
-            patch("app.web_ui.router.PlayerService.update_competitive_status"),
+            patch("app.web_ui.router.PlayerService.update_competitive_status", return_value=available_at),
             patch("app.web_ui.presenters.PlayerService.get_player_current_elo", return_value=1100),
         ):
             response = self.client.put("/web/account/competitive", json={"is_competitive": True})
 
         self.assertEqual(response.status_code, 200)
-        self.assertTrue(response.json()["me"]["user"]["is_competitive"])
+        account = response.json()["me"]["user"]
+        self.assertTrue(account["is_competitive"])
+        self.assertEqual(datetime.fromisoformat(account["competitive_available_at"]), available_at)
+        self.assertEqual(account["competitive_cooldown_days"], 7)
+        self.assertNotIn("set-cookie", response.headers)
+
+    def test_competitive_cooldown_returns_retry_after_rounded_up(self):
+        self.client.cookies.set(SESSION_COOKIE_NAME, create_session_token(7, COOKIE_SECRET))
+        now = datetime(2027, 1, 2, 15, 30, tzinfo=UTC)
+        available_at = now + timedelta(seconds=60, milliseconds=20)
+        with (
+            patch("app.web_ui.router.datetime") as clock,
+            patch("app.web_ui.router.PlayerService.update_competitive_status",
+                  side_effect=CompetitiveCooldownError(available_at)),
+        ):
+            clock.now.return_value = now
+            response = self.client.put("/web/account/competitive", json={"is_competitive": True})
+
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.headers["Retry-After"], "61")
+        self.assertIn("2027-01-02", response.json()["detail"])
         self.assertNotIn("set-cookie", response.headers)
 
 

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
+from math import ceil
 from typing import Any
 
 import psycopg2
@@ -18,6 +20,7 @@ from app.modules.logs.schemas import TelemetryBatchRequest
 from app.modules.logs.service import Service as LogService, log_server_event
 from app.modules.players.errors import (
     AuthenticationError,
+    CompetitiveCooldownError,
     NotFoundError as PlayerNotFoundError,
     ValidationError,
 )
@@ -27,6 +30,7 @@ from app.modules.seasons.service import Service as SeasonService
 from app.web_ui.analytics import best_balanced_split, build_public_stats
 from app.web_ui.loaders import load_bootstrap, load_private_dashboard
 from app.web_ui.presenters import (
+    account_payload,
     serialize_players_for_setup,
     serialize_season,
     session_payload,
@@ -54,7 +58,14 @@ def me(
     user: dict[str, Any] | None = Depends(optional_web_user),
     db_pool: ThreadedConnectionPool = Depends(get_db_pool),
 ) -> dict[str, Any]:
-    return session_payload(db_pool=db_pool, user=user)
+    if user is None:
+        return session_payload(user=None)
+    try:
+        with db_connection(db_pool) as conn, PlayerService(conn=conn) as players:
+            available_at = players.get_competitive_available_at(int(user["id"]))
+            return account_payload(conn, user, available_at)
+    except psycopg2.Error as exc:
+        handle_db_error(exc)
 
 
 @router.post("/login")
@@ -125,15 +136,22 @@ def update_my_competitive_status(
 ) -> dict[str, Any]:
     try:
         with db_connection(db_pool) as conn, PlayerService(conn=conn) as players:
-            players.update_competitive_status(
+            available_at = players.update_competitive_status(
                 player_id=int(user["id"]),
                 is_competitive=data.is_competitive,
             )
             updated_user = {**user, "is_competitive": data.is_competitive}
             return {
                 "message": "Competitive status updated successfully",
-                "me": session_payload(conn=conn, user=updated_user),
+                "me": account_payload(conn, updated_user, available_at),
             }
+    except CompetitiveCooldownError as exc:
+        remaining = (exc.available_at - datetime.now(UTC)).total_seconds()
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(exc),
+            headers={"Retry-After": str(max(1, ceil(remaining)))},
+        ) from exc
     except PlayerNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     except psycopg2.Error as exc:
