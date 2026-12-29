@@ -9,7 +9,7 @@ from psycopg2.pool import ThreadedConnectionPool
 from app.db.service import BaseService
 from app.modules.games.elo import recalculate_full_season
 from app.modules.seasons.errors import ValidationError
-from app.modules.seasons.repository import Repository
+from app.modules.seasons.repository import Repository, get_selected_season, utc_today
 
 
 class Service(BaseService[Repository]):
@@ -24,20 +24,20 @@ class Service(BaseService[Repository]):
     def list_seasons(self) -> list[dict[str, Any]]:
         return self.repository.list_seasons()
 
+    def _set_previous_end_date(self, previous: dict[str, Any] | None, start_date: date) -> None:
+        if previous is None:
+            return
+        if start_date <= previous["start_date"]:
+            raise ValidationError(f"Start date must be after the previous season's start on {previous['start_date']}")
+        self.repository.close_season(
+            season_id=previous["id"],
+            end_date=start_date - timedelta(days=1),
+        )
+
     def create_season(self, start_date: date) -> dict[str, Any]:
         try:
             self.repository.acquire_advisory_lock()
-            latest_season = self.repository.get_latest_season()
-            if latest_season is not None and start_date <= latest_season["start_date"]:
-                raise ValidationError(
-                    "Season start date must be after the latest season start date"
-                )
-
-            if latest_season is not None:
-                self.repository.close_season(
-                    season_id=latest_season["id"],
-                    end_date=start_date - timedelta(days=1),
-                )
+            self._set_previous_end_date(self.repository.get_latest_season(), start_date)
 
             created_season = self.repository.insert_season(start_date=start_date)
             self.repository.reassign_games_to_season_from_date(
@@ -49,6 +49,30 @@ class Service(BaseService[Repository]):
 
             self.repository.commit()
             return created_season
+        except Exception:
+            self.repository.rollback()
+            raise
+
+    def reschedule_season(self, season_id: int, start_date: date) -> dict[str, Any]:
+        try:
+            self.repository.acquire_advisory_lock()
+            season = get_selected_season(self.repository, season_id)
+            today = utc_today()
+            if season["start_date"] <= today:
+                raise ValidationError("Only seasons that have not started can be rescheduled")
+            if start_date <= today:
+                raise ValidationError("The new start date must be in the future (UTC)")
+            # A scheduled season ends the day before its successor starts.
+            if season["end_date"] is not None and start_date > season["end_date"]:
+                raise ValidationError(f"Start date must be on or before {season['end_date']}")
+
+            if start_date != season["start_date"]:
+                previous = self.repository.get_latest_season(before=season["start_date"])
+                self._set_previous_end_date(previous, start_date)
+                season = self.repository.update_start_date(season_id, start_date)
+
+            self.repository.commit()
+            return season
         except Exception:
             self.repository.rollback()
             raise

@@ -29,6 +29,30 @@ export function refreshGeneratedAdminPassword({ select = false } = {}) {
   return input.value;
 }
 
+function seasonDateEditor(season, previous) {
+  if (season.status !== "scheduled") return "";
+  const earliest = new Date(previous?.status === "scheduled" ? previous.start_date : Date.now());
+  earliest.setUTCDate(earliest.getUTCDate() + 1);
+  const min = earliest.toISOString().slice(0, 10);
+  const max = season.end_date ? `max="${escapeHtml(season.end_date)}"` : "";
+  return `
+    <details name="season-dates">
+      <summary class="ghost-button small" aria-label="Edit start date for Season ${escapeHtml(season.id)}">Edit start date</summary>
+      <form class="admin-form" data-season-id="${escapeHtml(season.id)}">
+        <label>New start date (UTC)
+          <input type="date" name="start_date" required value="${escapeHtml(season.start_date)}" min="${min}" ${max} />
+        </label>
+        ${previous ? `<small class="field-hint">Season ${escapeHtml(previous.id)} will end the day before this date.</small>` : ""}
+        <div class="admin-actions-row">
+          <button type="submit" class="primary-button small">Save date</button>
+          <button type="reset" class="ghost-button small">Cancel</button>
+        </div>
+        <div class="message hidden" role="status"></div>
+      </form>
+    </details>
+  `;
+}
+
 function renderSeasonList(seasons = []) {
   const container = $("#adminSeasonList");
   if (!container) return;
@@ -36,10 +60,12 @@ function renderSeasonList(seasons = []) {
     container.innerHTML = `<div class="empty-state">No seasons yet.</div>`;
     return;
   }
-  container.innerHTML = seasons.map((season) => `
+  // Seasons arrive newest first, so the following row is the preceding season.
+  container.innerHTML = seasons.map((season, index) => `
     <div class="admin-list-row">
       <strong>Season ${escapeHtml(season.id)}</strong>
       <small>${escapeHtml(seasonLabel(season))}</small>
+      ${seasonDateEditor(season, seasons[index + 1])}
     </div>
   `).join("");
 }
@@ -216,20 +242,26 @@ export async function deleteAdminPlayer(button) {
 export async function submitAdminSeason(event) {
   event.preventDefault();
   const form = event.target;
-  const button = $("#adminCreateSeasonButton");
+  const seasonId = form.dataset.seasonId;
+  const button = $('button[type="submit"]', form);
+  const errorMessage = $(".message", form);
+  const path = seasonId ? `/admin/api/seasons/${encodeURIComponent(seasonId)}/start-date` : "/admin/api/seasons";
   hideMessage("#adminMessage");
-  setBusy(button, true, "Creating…");
+  hideMessage(errorMessage);
+  setBusy(button, true, seasonId ? "Saving…" : "Creating…");
   try {
-    const startDate = $("#adminSeasonStartDate")?.value;
-    const result = await request("/admin/api/seasons", { method: "POST", body: JSON.stringify({ start_date: startDate }) });
+    const result = await request(path, {
+      method: seasonId ? "PUT" : "POST",
+      body: JSON.stringify({ start_date: form.elements.start_date.value }),
+    });
     invalidateSeasonData();
     mergeBootstrap(result);
-    form.reset();
-    showMessage("#adminMessage", result.message || "Season created.", "success");
-    toast("Season created.", "success");
-    track("admin.season_create", { season_id: result.season?.id || null }, { flushNow: true });
+    if (!seasonId) form.reset();
+    showMessage("#adminMessage", result.message, "success");
+    toast(result.message, "success");
+    track(seasonId ? "admin.season_reschedule" : "admin.season_create", { season_id: result.season.id }, { flushNow: true });
   } catch (error) {
-    showMessage("#adminMessage", `Could not create season: ${error.message}`, "error");
+    showMessage(errorMessage || "#adminMessage", error.message, "error");
   } finally {
     setBusy(button, false);
   }

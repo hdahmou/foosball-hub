@@ -63,6 +63,7 @@ ALLOWED_EVENT_NAMES = {
     "admin.view",
     "admin.player_create",
     "admin.season_create",
+    "admin.season_reschedule",
     "admin.role_update",
     "admin.password_reset",
     "admin.game_delete",

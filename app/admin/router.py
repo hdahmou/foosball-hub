@@ -45,7 +45,7 @@ class AdminPlayerRoleRequest(BaseModel):
     is_admin: bool
 
 
-class AdminSeasonCreateRequest(BaseModel):
+class AdminSeasonStartRequest(BaseModel):
     start_date: date
 
 
@@ -181,7 +181,7 @@ def delete_player(
 
 @router.post("/seasons", status_code=status.HTTP_201_CREATED)
 def create_season(
-    data: AdminSeasonCreateRequest,
+    data: AdminSeasonStartRequest,
     user: dict[str, Any] = Depends(require_admin_user),
     db_pool: ThreadedConnectionPool = Depends(get_db_pool),
 ) -> dict[str, Any]:
@@ -195,6 +195,29 @@ def create_season(
             }
     except (SeasonValidationError, NoSeasonError, SeasonNotFoundError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    except psycopg2.Error as exc:
+        handle_db_error(exc)
+
+
+@router.put("/seasons/{season_id}/start-date")
+def reschedule_season(
+    season_id: int,
+    data: AdminSeasonStartRequest,
+    user: dict[str, Any] = Depends(require_admin_user),
+    db_pool: ThreadedConnectionPool = Depends(get_db_pool),
+) -> dict[str, Any]:
+    try:
+        with db_connection(db_pool) as conn, SeasonService(conn=conn) as seasons:
+            season = seasons.reschedule_season(season_id, data.start_date)
+            return {
+                "message": f"Season {season_id} starts on {season['start_date']} (UTC).",
+                "season": serialize_season(season),
+                "bootstrap": _admin_bootstrap_payload(conn=conn, user=user),
+            }
+    except SeasonNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except SeasonValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except psycopg2.Error as exc:
         handle_db_error(exc)
 

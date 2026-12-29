@@ -1,4 +1,4 @@
-import { $, $$ } from "./dom.js";
+import { $, $$, hideMessage } from "./dom.js";
 import { actionIcon } from "./action-icons.js";
 import { loadActionTypes } from "./actions.js";
 import { replayCharts, resizeCharts } from "./charts.js";
@@ -552,6 +552,11 @@ function bindEvents() {
   $("#contactForm")?.addEventListener("submit", submitContact);
   $("#adminCreatePlayerForm")?.addEventListener("submit", submitAdminPlayer);
   $("#adminCreateSeasonForm")?.addEventListener("submit", submitAdminSeason);
+  $("#adminSeasonList")?.addEventListener("submit", submitAdminSeason);
+  $("#adminSeasonList")?.addEventListener("reset", (event) => {
+    event.target.closest("details").open = false;
+    hideMessage($(".message", event.target));
+  });
   $("#adminDeleteGameForm")?.addEventListener("submit", submitDeleteGame);
 
   $("#closeGameDetailButton")?.addEventListener("click", closeGameDetail);

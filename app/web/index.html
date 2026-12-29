@@ -566,13 +566,13 @@
                 <article class="card admin-card">
                   <div class="card-heading"><div><p class="eyebrow">New season</p><h3>Start a season</h3></div></div>
                   <form id="adminCreateSeasonForm" class="admin-form">
-                    <label>Start date (UTC)<input id="adminSeasonStartDate" type="date" required /></label>
+                    <label>Start date (UTC)<input id="adminSeasonStartDate" name="start_date" type="date" required /></label>
                     <button id="adminCreateSeasonButton" class="primary-button full-width" type="submit">Create season</button>
                   </form>
                 </article>
 
                 <article class="card admin-card admin-card-main">
-                  <div class="card-heading"><div><p class="eyebrow">Timeline</p><h3>Season history</h3></div></div>
+                  <div class="card-heading"><div><p class="eyebrow">Timeline</p><h3>Season schedule and history</h3></div></div>
                   <div id="adminSeasonList" class="admin-list"></div>
                 </article>
               </div>

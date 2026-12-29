@@ -29,21 +29,20 @@ class SeasonRepositoryMixin(BaseRepository):
         finally:
             cursor.close()
 
-    def get_latest_season(self) -> dict[str, Any] | None:
-        """Return the last season on the schedule, even if it hasn't started."""
-        cursor = self.dict_cursor()
-        try:
+    def get_latest_season(self, *, before: date | None = None) -> dict[str, Any] | None:
+        """Find the last scheduled season, optionally before a given start date."""
+        with self.dict_cursor() as cursor:
             cursor.execute(
                 """
                 SELECT id, start_date, end_date
                 FROM season
+                WHERE %(before)s IS NULL OR start_date < %(before)s
                 ORDER BY start_date DESC, id DESC
                 LIMIT 1
-                """
+                """,
+                {"before": before},
             )
             return cursor.fetchone()
-        finally:
-            cursor.close()
 
     def get_season_for_date(self, day: date) -> dict[str, Any] | None:
         with self.dict_cursor() as cursor:
@@ -218,6 +217,18 @@ class Repository(SeasonalEloRepositoryMixin):
             return cursor.fetchone()
         finally:
             cursor.close()
+
+    def update_start_date(self, season_id: int, start_date: date) -> dict[str, Any]:
+        with self.dict_cursor() as cursor:
+            cursor.execute(
+                """
+                UPDATE season SET start_date = %s
+                WHERE id = %s
+                RETURNING id, start_date, end_date
+                """,
+                (start_date, season_id),
+            )
+            return cursor.fetchone()
 
     def close_season(self, season_id: int, end_date: date) -> None:
         cursor = self.cursor()
