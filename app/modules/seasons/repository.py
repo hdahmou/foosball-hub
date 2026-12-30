@@ -29,6 +29,26 @@ class SeasonRepositoryMixin(BaseRepository):
         finally:
             cursor.close()
 
+    def list_seasons_with_stats(self) -> list[dict[str, Any]]:
+        """Return all seasons with game and distinct player counts, newest first."""
+        with self.dict_cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT
+                    s.id,
+                    s.start_date,
+                    s.end_date,
+                    COUNT(DISTINCT g.id) AS games_count,
+                    COUNT(DISTINCT pg.fk_player) AS players_count
+                FROM season s
+                LEFT JOIN game g ON g.fk_season = s.id
+                LEFT JOIN player_game pg ON pg.fk_game = g.id
+                GROUP BY s.id, s.start_date, s.end_date
+                ORDER BY s.start_date DESC, s.id DESC
+                """
+            )
+            return cursor.fetchall()
+
     def get_latest_season(self, *, before: date | None = None) -> dict[str, Any] | None:
         """Find the last scheduled season, optionally before a given start date."""
         with self.dict_cursor() as cursor:

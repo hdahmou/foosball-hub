@@ -1,119 +1,177 @@
 export const STORAGE = {
-  draft: "foosballHub.liveDraft.v4",
+  draft: "foosballHub.liveDraft.v5",
 };
 
-export const STRICT_GAME_TYPE = 1;
 export const STRICT_TARGET = 10;
 
 export let ACTIONS = [];
 export let ACTION_LABELS = {};
 export let IMPACTS = {};
 
-export const SELECT_IDS = {
-  red_attack: "#redAttackSelect",
-  red_defense: "#redDefenseSelect",
-  blue_attack: "#blueAttackSelect",
-  blue_defense: "#blueDefenseSelect",
-};
-
 export const state = {
   route: "/",
   authenticated: false,
   me: null,
-  eloLeagues: [],
+  competitive: new Map(), // yes or no for every player by name; empty when the viewer isn't competitive
+  eloLeagues: [
+    ["gold", 1350],
+    ["silver", 1200],
+    ["bronze", 1100],
+    ["iron", 1050],
+    ["wooden", 1000],
+  ],
   seasons: [],
   selectedStatsSeasonId: "",
-  statsPanel: "global",
-  globalStatsPanel: "leaderboard",
-  networkMode: "both",
-  networkFocusedPlayerId: null,
-  networkFocusedPlayerName: "",
-  globalGamePage: 1,
-  contributionSort: { key: "games", direction: "desc" },
-  profileGamePage: 1,
-  activeProfile: null,
-  pendingProfileId: null,
-  setupIds: null,
-  activeSetupKey: null,
-  players: [],
+  contactEmail: "",
+
+  // Action catalog
   actionTypes: [],
   actionTypeByName: {},
-  contactEmail: "",
-  homeChartIndex: 0,
-  publicStats: null,
-  privateDashboard: null,
-  adminDashboard: null,
-  currentGame: null,
-  timerId: null,
-  settingsPanel: "competitive",
-  adminPanel: "players",
-  adminPlayersPage: 1,
-  loaded: {
-    home: false,
-    record: false,
-    private: false,
-    admin: false,
+
+  // Home cache
+  homePayload: null,
+  homeGamesTab: "all",
+
+  // Stats caches
+  rankingData: null,
+  rankingSelectedPlayerId: null,
+  duosData: null,
+  duosMode: "together",
+  duosSelectedPair: null,
+  duosRowIds: null,
+  gamesPageData: null,
+  gamesFilterIds: [],
+  gamesOffset: 0,
+  profileData: null,
+  profileTargetId: null,
+
+  // Record state
+  recordPlayers: [],
+  recordSetup: {
+    blue_attack: null,
+    blue_defense: null,
+    red_attack: null,
+    red_defense: null,
+    game_type: 0,
+    autoSwap: { blue: false, red: false },
   },
+  recordSelectedSlot: null,
+  currentGame: null,
+  recordTimerId: null,
+
+  // Settings & Admin
+  settingsAccount: null,
+  adminBootstrap: null,
+  adminGamesData: null,
+  adminPlayerSearch: "",
+  adminShowAllPlayers: false,
+  adminExpandedPlayerId: null,
+  adminNewPlayerOpen: false,
+  adminNewPlayerPassword: null,
+  adminResetPasswords: {},
+  adminNewSeasonOpen: false,
+  adminRescheduleSeasonId: null,
+  adminGameSearch: "",
+  adminSearchedGame: undefined,
+  adminExpandedGameId: null,
 };
 
 export function currentSeason() {
-  return state.seasons.find((season) => season.status === "current");
+  return state.seasons.find((season) => season.status === "current") || null;
 }
 
-export function invalidateSeasonData() {
-  state.loaded.home = false;
-  state.loaded.record = false;
-  state.loaded.private = false;
-  state.loaded.admin = false;
+export function setLeaguesFromMap(map) {
+  if (!map || typeof map !== "object") return;
+  state.eloLeagues = Object.entries(map)
+    .map(([key, min]) => [String(key), Number(min)])
+    .sort((a, b) => b[1] - a[1]);
+}
+
+export function invalidateData() {
+  state.homePayload = null;
+  state.rankingData = null;
+  state.duosData = null;
+  state.gamesPageData = null;
+  state.profileData = null;
+  state.recordPlayers = [];
+  state.adminBootstrap = null;
+  state.adminGamesData = null;
+}
+
+export function clearAdminCredentials() {
+  state.adminNewPlayerPassword = null;
+  state.adminResetPasswords = {};
+}
+
+export function resetUserScopedState() {
+  if (state.recordTimerId) {
+    window.clearInterval(state.recordTimerId);
+    state.recordTimerId = null;
+  }
+  state.selectedStatsSeasonId = "";
+  state.homeGamesTab = "all";
+  state.rankingSelectedPlayerId = null;
+  state.duosMode = "together";
+  state.duosSelectedPair = null;
+  state.duosRowIds = null;
+  state.gamesFilterIds = [];
+  state.gamesOffset = 0;
+  state.profileTargetId = null;
+  state.recordPlayers = [];
+  state.recordSetup = {
+    blue_attack: null,
+    blue_defense: null,
+    red_attack: null,
+    red_defense: null,
+    game_type: 0,
+    autoSwap: { blue: false, red: false },
+  };
+  state.recordSelectedSlot = null;
+  state.currentGame = null;
+  state.settingsAccount = null;
+  state.adminPlayerSearch = "";
+  state.adminShowAllPlayers = false;
+  state.adminExpandedPlayerId = null;
+  state.adminNewPlayerOpen = false;
+  clearAdminCredentials();
+  state.adminNewSeasonOpen = false;
+  state.adminRescheduleSeasonId = null;
+  state.adminGameSearch = "";
+  state.adminSearchedGame = undefined;
+  state.adminExpandedGameId = null;
+  invalidateData();
+}
+
+export function invalidateStatsCaches() {
+  state.rankingData = null;
+  state.rankingSelectedPlayerId = null;
+  state.duosData = null;
+  state.duosSelectedPair = null;
+  state.duosRowIds = null;
+  state.gamesPageData = null;
+  state.gamesFilterIds = [];
+  state.gamesOffset = 0;
+  state.profileData = null;
 }
 
 export function setActionCatalog(actionTypes = []) {
-  const normalized = actionTypes.map((actionType) => normalizeActionType(actionType));
+  const normalized = actionTypes.map((at) => {
+    const name = String(at?.name || "");
+    const actor = Number(at?.actor || 0);
+    const other = Number(at?.other || 0);
+    return {
+      id: Number(at?.id || 0),
+      name,
+      label: String(at?.label || name.replaceAll("_", " ")),
+      short: String(at?.short || ""),
+      actor,
+      other,
+      is_scoring: Boolean(at?.is_scoring ?? (actor || other)),
+    };
+  });
   state.actionTypes = normalized;
-  state.actionTypeByName = Object.fromEntries(normalized.map((actionType) => [actionType.name, actionType]));
-  ACTIONS = normalized
-    .filter((actionType) => actionType.is_scoring)
-    .map((actionType) => ({
-      name: actionType.name,
-      label: actionType.label,
-      short: actionType.short,
-      detail: actionType.detail,
-    }));
-  ACTION_LABELS = Object.fromEntries(normalized.map((actionType) => [actionType.name, actionType.label]));
-  IMPACTS = Object.fromEntries(normalized.map((actionType) => [
-    actionType.name,
-    { actor: actionType.actor, other: actionType.other },
-  ]));
-}
-
-function normalizeActionType(actionType) {
-  const name = String(actionType?.name || "");
-  const actor = Number(actionType?.actor || 0);
-  const other = Number(actionType?.other || 0);
-  return {
-    id: Number(actionType?.id || 0),
-    name,
-    label: String(actionType?.label || labelFromName(name)),
-    short: String(actionType?.short || impactSummary(actor, other)),
-    detail: String(actionType?.detail || `Score impact ${impactSummary(actor, other)}`),
-    actor,
-    other,
-    is_scoring: Boolean(actionType?.is_scoring ?? (actor || other)),
-  };
-}
-
-function labelFromName(name) {
-  const label = name.replaceAll("_", " ");
-  return label ? `${label.slice(0, 1).toUpperCase()}${label.slice(1)}` : "Action";
-}
-
-function signed(value) {
-  return value > 0 ? `+${value}` : `-${Math.abs(value)}`;
-}
-
-function impactSummary(actor, other) {
-  const parts = [];
-  if (actor) parts.push(signed(actor));
-  if (other) parts.push(`${signed(other)} other`);
-  return parts.length ? parts.join(" / ") : "0";
+  state.actionTypeByName = Object.fromEntries(normalized.map((a) => [a.name, a]));
+  ACTIONS = normalized.filter((a) => a.is_scoring);
+  ACTION_LABELS = Object.fromEntries(normalized.map((a) => [a.name, a.label]));
+  IMPACTS = Object.fromEntries(normalized.map((a) => [a.name, { actor: a.actor, other: a.other }]));
 }

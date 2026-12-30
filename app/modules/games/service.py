@@ -5,9 +5,15 @@ from typing import Any
 from psycopg2.extensions import connection
 from psycopg2.pool import ThreadedConnectionPool
 
+from app.core.redaction import display_username as _display_username
 from app.db.service import BaseService
 from app.modules.games.action_catalog import ActionCatalog
-from app.modules.games.elo import build_updated_elo_scores, elo_predecessors, recalculate_full_season
+from app.modules.games.elo import (
+    build_updated_elo_scores,
+    elo_predecessors,
+    get_starting_elos,
+    recalculate_full_season,
+)
 from app.modules.games.errors import InvalidMessageError, NotFoundError
 from app.modules.games.parser import parse_game_string
 from app.modules.games.repository import Repository
@@ -15,18 +21,9 @@ from app.modules.games.role_metrics import build_role_usage_by_player_game
 from app.modules.seasons.repository import get_selected_season, utc_today
 
 
-REDACTED_PLAYER_NAME = "REDACTED"
-
-
-def _display_username(
-    player: dict[str, Any],
-    username_key: str = "username",
-    active_key: str = "is_active",
-) -> str:
-    return str(player.get(username_key) or "") if bool(player.get(active_key, True)) else REDACTED_PLAYER_NAME
-
-
 class Service(BaseService[Repository]):
+    action_catalog: ActionCatalog | None = None
+
     def __init__(
         self,
         db_pool: ThreadedConnectionPool | None = None,
@@ -53,6 +50,14 @@ class Service(BaseService[Repository]):
                 game_type=int(parsed_game["game_type"]),
                 actions=game_actions,
             )
+            player_ids = [int(player["id"]) for player in parsed_game["players_initial_position"]]
+            active_player_ids = self.repository.get_active_player_ids(player_ids)
+            inactive_ids = sorted(pid for pid in player_ids if pid not in active_player_ids)
+            if inactive_ids:
+                raise InvalidMessageError(
+                    "All four players must be active "
+                    f"(unavailable player IDs: {', '.join(map(str, inactive_ids))})"
+                )
             red_score, blue_score = self._calculate_scores(game_actions, action_catalog)
             game_date = parsed_game["game_date"]
             season = get_selected_season(self.repository, today=today)
@@ -75,7 +80,7 @@ class Service(BaseService[Repository]):
                 game_id=game_id,
                 players_initial_position=parsed_game["players_initial_position"],
             )
-            actions, _ = self._build_processed_actions_and_position_history(
+            actions = self._build_processed_actions(
                 game_actions=game_actions,
                 player_game_ids=player_game_ids,
                 players_initial_position=parsed_game["players_initial_position"],
@@ -138,21 +143,152 @@ class Service(BaseService[Repository]):
                 recalculate_full_season(self.repository, current_id)
                 season_id = current_id
 
+    def get_elo_deltas_for_games(
+        self,
+        season_id: int,
+        game_ids: list[int],
+    ) -> dict[int, dict[int, float]]:
+        """Return {game_id: {player_id: elo_delta}} for the requested games in a season."""
+        if not game_ids or not hasattr(self.repository, "list_elo_transitions_for_games"):
+            return {}
+
+        rows = self.repository.list_elo_transitions_for_games(season_id, game_ids)
+        if not rows:
+            return {}
+
+        missing_start_ids = sorted({
+            int(row["player_id"])
+            for row in rows
+            if row.get("prev_elo_score") is None
+        })
+        starting_elos = (
+            get_starting_elos(self.repository, season_id, missing_start_ids)
+            if missing_start_ids
+            else {}
+        )
+
+        deltas: dict[int, dict[int, float]] = {}
+        for row in rows:
+            gid = int(row["game_id"])
+            pid = int(row["player_id"])
+            prev_elo = row.get("prev_elo_score")
+            before = float(prev_elo) if prev_elo is not None else float(starting_elos[pid])
+            after = float(row["elo_score"])
+            deltas.setdefault(gid, {})[pid] = round(after - before, 2)
+        return deltas
+
+    def get_scoring_actions_by_game_ids(
+        self,
+        game_ids: list[int],
+    ) -> dict[int, list[dict[str, Any]]]:
+        if not game_ids:
+            return {}
+        rows = self.repository.list_scoring_actions_by_game_ids(game_ids)
+        grouped: dict[int, list[dict[str, Any]]] = {}
+        for row in rows:
+            grouped.setdefault(int(row["game_id"]), []).append(row)
+        return grouped
+
+    def get_latest_game_with_actions(
+        self,
+        season_id: int | None = None,
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]] | None:
+        resolved_season_id = get_selected_season(self.repository, season_id)["id"]
+        game_ids = self.repository.list_game_ids(season_id=resolved_season_id, limit=1, offset=0)
+        if not game_ids:
+            return None
+        game_info = self.repository.get_game_basic_info(game_ids[0])
+        if not game_info:
+            return None
+        actions = self.repository.get_game_actions(game_ids[0])
+        return game_info, actions
+
+    def get_game_detail(self, game_id: int) -> dict[str, Any] | None:
+        """Load summary and timeline for one game in a single pass."""
+        loaded = self._load_single_game_context(game_id, include_action_frequencies=True)
+        if loaded is None:
+            return None
+        return {
+            "summary": self._build_game_summary_payload(loaded),
+            "timeline": self._build_game_timeline_payload(loaded),
+        }
+
     def get_game_timeline(self, game_id: int) -> dict[str, Any] | None:
+        loaded = self._load_single_game_context(game_id, include_action_frequencies=False)
+        if loaded is None:
+            return None
+        return self._build_game_timeline_payload(loaded)
+
+    def get_game_summary(self, game_id: int) -> dict[str, Any] | None:
+        loaded = self._load_single_game_context(game_id, include_action_frequencies=True)
+        if loaded is None:
+            return None
+        return self._build_game_summary_payload(loaded)
+
+    def _load_single_game_context(
+        self,
+        game_id: int,
+        *,
+        include_action_frequencies: bool,
+    ) -> dict[str, Any] | None:
         game_info = self.repository.get_game_basic_info(game_id)
         if not game_info:
             return None
 
         players = self.repository.get_players_by_game(game_id)
         actions = self.repository.get_game_actions(game_id)
-        role_usage_by_player_game = build_role_usage_by_player_game(
+        role_usage = build_role_usage_by_player_game(
             players=players,
             actions=actions,
             duration_seconds=game_info["duration"],
         )
+        elo_deltas = (
+            self.get_elo_deltas_for_games(int(game_info["season_id"]), [game_id]).get(game_id)
+            if game_info.get("season_id") is not None
+            else None
+        )
+        action_frequencies: dict[int, dict[str, dict[str, int]]] | None = None
+        if include_action_frequencies:
+            freq_rows = self.repository.list_action_frequency_rows_by_game_ids([game_id])
+            action_frequencies = self._build_action_frequency_maps_by_player_game(freq_rows)
+
+        return {
+            "game_info": game_info,
+            "players": players,
+            "actions": actions,
+            "role_usage": role_usage,
+            "elo_deltas": elo_deltas,
+            "action_frequencies": action_frequencies,
+        }
+
+    def _build_game_summary_payload(self, loaded: dict[str, Any]) -> dict[str, Any]:
+        game_info = loaded["game_info"]
+        teams = self._organize_players_by_team(
+            loaded["players"],
+            action_frequencies_by_player_game=loaded["action_frequencies"],
+            role_usage_by_player_game=loaded["role_usage"],
+            elo_deltas_by_player=loaded["elo_deltas"],
+        )
+        return {
+            "game_id": game_info["id"],
+            "season_id": game_info.get("season_id"),
+            "date": game_info["start_time"],
+            "game_type": game_info["game_type"],
+            "red_score": game_info["red_final_score"],
+            "blue_score": game_info["blue_final_score"],
+            "duration_seconds": game_info["duration"],
+            "red_team": teams["red_team"],
+            "blue_team": teams["blue_team"],
+        }
+
+    def _build_game_timeline_payload(self, loaded: dict[str, Any]) -> dict[str, Any]:
+        game_info = loaded["game_info"]
+        players = loaded["players"]
+        actions = loaded["actions"]
         teams = self._organize_players_by_team(
             players,
-            role_usage_by_player_game=role_usage_by_player_game,
+            role_usage_by_player_game=loaded["role_usage"],
+            elo_deltas_by_player=loaded["elo_deltas"],
         )
 
         position_state: dict[str, dict[str, dict[str, Any]]] = {"red": {}, "blue": {}}
@@ -196,40 +332,53 @@ class Service(BaseService[Repository]):
             return fallback or ""
 
         timeline = []
+        running_red = 0
+        running_blue = 0
         for action in actions:
             action_type = action["action_type"]
             side = action["side"]
             if action_type == "swap_players":
                 swap_side(side)
-                timeline.append(
-                    {
-                        "time": action["offset_time"],
-                        "action_type": action_type,
-                        "player_id": None,
-                        "player_username": None,
-                        "side": side,
-                        "position": None,
-                        "positions": snapshot_positions(),
-                    }
-                )
+                entry: dict[str, Any] = {
+                    "time": action["offset_time"],
+                    "action_type": action_type,
+                    "player_id": None,
+                    "player_username": None,
+                    "side": side,
+                    "position": None,
+                    "positions": snapshot_positions(),
+                }
+                if self.action_catalog is not None:
+                    entry["red_score"] = running_red
+                    entry["blue_score"] = running_blue
+                timeline.append(entry)
                 continue
+
+            if self.action_catalog is not None:
+                red_delta, blue_delta = self.action_catalog.score_delta(
+                    {"name": action_type, "side": side}
+                )
+                running_red += red_delta
+                running_blue += blue_delta
 
             actor_position = current_position_for(
                 int(action.get("player_id") or 0),
                 side,
                 action.get("position"),
             )
-            timeline.append(
-                {
-                    "time": action["offset_time"],
-                    "action_type": action_type,
-                    "player_id": action.get("player_id"),
-                    "player_username": _display_username(action),
-                    "side": side,
-                    "position": actor_position,
-                    "positions": snapshot_positions(),
-                }
-            )
+            entry = {
+                "time": action["offset_time"],
+                "action_type": action_type,
+                "player_id": action.get("player_id"),
+                "player_username": _display_username(action),
+                "side": side,
+                "position": actor_position,
+                "positions": snapshot_positions(),
+            }
+            if self.action_catalog is not None:
+                entry["red_score"] = running_red
+                entry["blue_score"] = running_blue
+            timeline.append(entry)
 
         return {
             "game_id": game_info["id"],
@@ -242,33 +391,70 @@ class Service(BaseService[Repository]):
             "timeline": timeline,
         }
 
-    def get_game_summary(self, game_id: int) -> dict[str, Any] | None:
-        game_info = self.repository.get_game_basic_info(game_id)
-        if not game_info:
-            return None
-
-        players = self.repository.get_players_by_game(game_id)
-        actions = self.repository.get_game_actions(game_id)
-        role_usage_by_player_game = build_role_usage_by_player_game(
-            players=players,
-            actions=actions,
-            duration_seconds=game_info["duration"],
+    def list_games_page(
+        self,
+        *,
+        season_id: int | None = None,
+        player_ids: list[int] | None = None,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        resolved_season_id = get_selected_season(self.repository, season_id)["id"]
+        total_count = self.repository.count_games(
+            season_id=resolved_season_id,
+            player_ids=player_ids,
         )
-        teams = self._organize_players_by_team(
-            players,
-            include_action_frequencies=True,
-            role_usage_by_player_game=role_usage_by_player_game,
+        game_ids = self.repository.list_game_ids(
+            season_id=resolved_season_id,
+            player_ids=player_ids,
+            limit=limit,
+            offset=offset,
+        )
+        games = self._hydrate_games(game_ids)
+        matching_players = (
+            self.repository.list_players_in_filtered_games(
+                season_id=resolved_season_id,
+                player_ids=player_ids,
+            )
+            if hasattr(self.repository, "list_players_in_filtered_games")
+            else []
         )
         return {
-            "game_id": game_info["id"],
-            "date": game_info["start_time"],
-            "game_type": game_info["game_type"],
-            "red_score": game_info["red_final_score"],
-            "blue_score": game_info["blue_final_score"],
-            "duration_seconds": game_info["duration"],
-            "red_team": teams["red_team"],
-            "blue_team": teams["blue_team"],
+            "season_id": resolved_season_id,
+            "games": games,
+            "matching_players": matching_players,
+            "total_count": total_count,
+            "has_more": offset + len(games) < total_count,
         }
+
+    def list_admin_games(
+        self,
+        *,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        total_count = self.repository.count_games()
+        game_ids = self.repository.list_game_ids(limit=limit, offset=offset)
+        games = self._hydrate_games(game_ids)
+        return {
+            "games": games,
+            "total_count": total_count,
+            "has_more": offset + len(games) < total_count,
+        }
+
+    def get_admin_game(self, game_id: int) -> dict[str, Any] | None:
+        games = self._hydrate_games([game_id])
+        return games[0] if games else None
+
+    def _hydrate_games(self, game_ids: list[int]) -> list[dict[str, Any]]:
+        if not game_ids:
+            return []
+        summaries_by_game_id = self._build_game_summaries(game_ids)
+        return [
+            summaries_by_game_id[game_id]
+            for game_id in game_ids
+            if game_id in summaries_by_game_id
+        ]
 
     def get_all_games_summary(
         self,
@@ -284,24 +470,7 @@ class Service(BaseService[Repository]):
             page=page,
             page_size=page_size,
         )
-        if not game_ids:
-            return []
-
-        summaries_by_game_id = self._build_game_summaries(game_ids)
-
-        self._attach_game_registrants(
-            summaries_by_game_id=summaries_by_game_id,
-            registrants_by_game_id=self.repository.list_game_registrants(game_ids),
-        )
-
-        return [
-            summaries_by_game_id[game_id]
-            for game_id in game_ids
-            if game_id in summaries_by_game_id
-        ]
-
-    def list_game_ids(self) -> list[int]:
-        return self.repository.list_game_ids()
+        return self._hydrate_games(game_ids)
 
     def _attach_game_registrants(
         self,
@@ -336,27 +505,23 @@ class Service(BaseService[Repository]):
 
         return red_score, blue_score
 
-    def _build_processed_actions_and_position_history(
+    def _build_processed_actions(
         self,
         game_actions: list[dict[str, Any]],
         player_game_ids: dict[int, int],
         players_initial_position: list[dict[str, Any]],
         action_catalog: ActionCatalog,
-    ) -> tuple[list[dict[str, Any]], dict[int, list[str]]]:
-        player_positions = {}
-        for player in players_initial_position:
-            player_id = player["id"]
-            player_positions[player_id] = {
+    ) -> list[dict[str, Any]]:
+        player_positions = {
+            player["id"]: {
                 "side": player["side"],
                 "position": player["position"],
-                "player_game_id": player_game_ids[player_id],
+                "player_game_id": player_game_ids[player["id"]],
             }
-
-        processed_actions = []
-        in_team_position_time = {
-            player_game_id: [] for player_game_id in player_game_ids.values()
+            for player in players_initial_position
         }
 
+        processed_actions = []
         for action in game_actions:
             action_name = action["name"]
             action_side = action["side"]
@@ -369,12 +534,11 @@ class Service(BaseService[Repository]):
                     for player_id, position_info in player_positions.items()
                     if position_info["side"] == action_side
                 ]
-
-                first_position = player_positions[players_on_side[0]]["position"]
-                second_position = player_positions[players_on_side[1]]["position"]
-                player_positions[players_on_side[0]]["position"] = second_position
-                player_positions[players_on_side[1]]["position"] = first_position
-
+                first_id, second_id = players_on_side[0], players_on_side[1]
+                player_positions[first_id]["position"], player_positions[second_id]["position"] = (
+                    player_positions[second_id]["position"],
+                    player_positions[first_id]["position"],
+                )
                 actor_player_id = next(
                     player_id
                     for player_id, position_info in player_positions.items()
@@ -382,19 +546,16 @@ class Service(BaseService[Repository]):
                     and position_info["position"] == "attack"
                 )
                 processed_actions.append(
-                        {
-                            "offset_time": offset_time,
-                            "fk_action_type": action_catalog.require("swap_players").id,
-                            "position": None,
-                            "fk_player_game": player_positions[actor_player_id]["player_game_id"],
-                        }
+                    {
+                        "offset_time": offset_time,
+                        "fk_action_type": action_catalog.require("swap_players").id,
+                        "position": None,
+                        "fk_player_game": player_positions[actor_player_id]["player_game_id"],
+                    }
                 )
-                for position_info in player_positions.values():
-                    player_game_id = position_info["player_game_id"]
-                    in_team_position_time[player_game_id].append(position_info["position"])
                 continue
 
-            for player_id, position_info in player_positions.items():
+            for position_info in player_positions.values():
                 if (
                     position_info["side"] == action_side
                     and position_info["position"] == action_position
@@ -409,29 +570,28 @@ class Service(BaseService[Repository]):
                     )
                     break
 
-            for position_info in player_positions.values():
-                player_game_id = position_info["player_game_id"]
-                in_team_position_time[player_game_id].append(position_info["position"])
-
-        return processed_actions, in_team_position_time
+        return processed_actions
 
     def _organize_players_by_team(
         self,
         players: list[dict[str, Any]],
-        include_action_frequencies: bool = False,
+        action_frequencies_by_player_game: dict[int, dict[str, dict[str, int]]] | None = None,
         role_usage_by_player_game: dict[int, dict[str, float]] | None = None,
+        elo_deltas_by_player: dict[int, float] | None = None,
     ) -> dict[str, list[dict[str, Any]]]:
         red_team = []
         blue_team = []
 
         for player in players:
-            player_data = {
+            is_competitive = bool(player["is_competitive"])
+            player_game_id = player["player_game_id"]
+            player_data: dict[str, Any] = {
                 "player_id": player["player_id"],
                 "username": _display_username(player),
-                "elo_score": player["elo_score"] if player["is_competitive"] else None,
+                "elo_score": player["elo_score"] if is_competitive else None,
                 "initial_position": player.get("initial_position"),
                 "role_usage": (role_usage_by_player_game or {}).get(
-                    player["player_game_id"],
+                    player_game_id,
                     {
                         "attack_share": 0.5,
                         "defense_share": 0.5,
@@ -440,10 +600,16 @@ class Service(BaseService[Repository]):
                     },
                 ),
             }
-
-            if include_action_frequencies:
-                player_data["action_frequencies"] = self._build_action_frequency_map(
-                    self.repository.list_player_action_frequency_rows(player["player_game_id"])
+            if elo_deltas_by_player is not None:
+                player_data["elo_delta"] = (
+                    elo_deltas_by_player.get(int(player["player_id"]))
+                    if is_competitive
+                    else None
+                )
+            if action_frequencies_by_player_game is not None:
+                player_data["action_frequencies"] = action_frequencies_by_player_game.get(
+                    player_game_id,
+                    {},
                 )
 
             if player["side"] == "red":

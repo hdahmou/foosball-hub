@@ -24,6 +24,9 @@ class Service(BaseService[Repository]):
     def list_seasons(self) -> list[dict[str, Any]]:
         return self.repository.list_seasons()
 
+    def list_seasons_with_stats(self) -> list[dict[str, Any]]:
+        return self.repository.list_seasons_with_stats()
+
     def _set_previous_end_date(self, previous: dict[str, Any] | None, start_date: date) -> None:
         if previous is None:
             return

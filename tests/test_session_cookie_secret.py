@@ -93,7 +93,7 @@ class SessionCookieSecretTests(unittest.TestCase):
     def test_missing_cookie_stays_anonymous_without_clear(self):
         response = self.client.get("/web/me")
 
-        self.assertEqual(response.json(), {"authenticated": False, "user": None, "league_min_elo": LEAGUE_MIN_ELO})
+        self.assertEqual(response.json(), {"authenticated": False, "user": None, "league_min_elo": LEAGUE_MIN_ELO, "competitive": {}})
         self.assertNotIn("set-cookie", response.headers)
         self.repository.get_player_profile_meta.assert_not_called()
 
@@ -103,8 +103,14 @@ class SessionCookieSecretTests(unittest.TestCase):
             response = self.client.get("/web/me")
 
         cooldown.assert_called_once_with(7)
-        expected = {**self.user, "competitive_available_at": None, "competitive_cooldown_days": 7}
-        self.assertEqual(response.json(), {"authenticated": True, "user": expected, "league_min_elo": LEAGUE_MIN_ELO})
+        expected = {
+            **self.user,
+            "rank": None,
+            "ranked_player_count": 0,
+            "competitive_available_at": None,
+            "competitive_cooldown_days": 7,
+        }
+        self.assertEqual(response.json(), {"authenticated": True, "user": expected, "league_min_elo": LEAGUE_MIN_ELO, "competitive": {}})
         self.assertNotIn("set-cookie", response.headers)
         self.repository.get_player_profile_meta.assert_called_once_with(7)
         self.repository.close.assert_called_once_with()
@@ -160,12 +166,20 @@ class SessionCookieSecretTests(unittest.TestCase):
         with (
             patch("app.web_ui.router.PlayerService.update_competitive_status", return_value=available_at),
             patch("app.web_ui.presenters.PlayerService.get_player_current_elo", return_value=1100),
+            patch("app.web_ui.presenters.PlayerService.get_players", return_value=[{**self.user, "is_competitive": True}]),
+            patch(
+                "app.web_ui.presenters.PlayerService.get_player_rank_summary",
+                return_value={"rank": 4, "ranked_player_count": 13},
+            ),
         ):
             response = self.client.put("/web/account/competitive", json={"is_competitive": True})
 
         self.assertEqual(response.status_code, 200)
         account = response.json()["me"]["user"]
         self.assertTrue(account["is_competitive"])
+        self.assertEqual(account["rank"], 4)
+        self.assertEqual(response.json()["me"]["competitive"], {account["username"]: True})
+        self.assertEqual(account["ranked_player_count"], 13)
         self.assertEqual(datetime.fromisoformat(account["competitive_available_at"]), available_at)
         self.assertEqual(account["competitive_cooldown_days"], 7)
         self.assertNotIn("set-cookie", response.headers)

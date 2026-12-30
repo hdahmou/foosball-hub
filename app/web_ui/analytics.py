@@ -1,19 +1,24 @@
+"""Pure, database-free analytics helpers for Foosball Hub web endpoints."""
+
 from __future__ import annotations
 
 from collections import Counter
+from datetime import UTC
 from itertools import chain
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from app.modules.games.action_catalog import ActionCatalog
 from app.modules.games.elo import DEFAULT_ELO
 from app.modules.games.encoder import STRICT_GAME_TYPE_ID
 from app.modules.games.role_metrics import combine_role_usages
 from app.web_ui.presenters import as_float, as_int, player_id, safe_datetime, serialize_player
 
 
-NON_SCORING_ACTIONS = {"swap_players", "start", "end", "game_start", "game_end"}
+QUARTER_HOUR_SLOTS = 96
 
 
-def _game_type_key(value: Any) -> str:
+def game_type_key(value: Any) -> str:
     if isinstance(value, int):
         return "strict" if value == STRICT_GAME_TYPE_ID else "free"
     text = str(value or "").strip().lower()
@@ -22,7 +27,7 @@ def _game_type_key(value: Any) -> str:
     return "free"
 
 
-def _game_result(game: dict[str, Any]) -> tuple[int, int, str]:
+def game_result(game: dict[str, Any]) -> tuple[int, int, str]:
     red_score = as_int(game.get("red_score"))
     blue_score = as_int(game.get("blue_score"))
     if red_score > blue_score:
@@ -34,115 +39,165 @@ def _game_result(game: dict[str, Any]) -> tuple[int, int, str]:
     return red_score, blue_score, winner
 
 
-def _duration_bucket(seconds: int) -> str:
-    if seconds < 180:
-        return "under 3 min"
-    if seconds < 360:
-        return "3–6 min"
-    if seconds < 600:
-        return "6–10 min"
-    return "10+ min"
+def build_score_progression(
+    actions: list[dict[str, Any]],
+    action_catalog: ActionCatalog | None,
+) -> list[dict[str, int]]:
+    """Build ordered score-change steps for a game's 'Who was ahead' sparkline."""
+    if not actions or action_catalog is None:
+        return []
+
+    red_score = 0
+    blue_score = 0
+    progression: list[dict[str, int]] = []
+    for action in actions:
+        action_name = str(action.get("action_type") or action.get("name") or "")
+        if action_name == "swap_players":
+            continue
+        side = str(action.get("side") or "")
+        red_delta, blue_delta = action_catalog.score_delta({"name": action_name, "side": side})
+        if not red_delta and not blue_delta:
+            continue
+        red_score += red_delta
+        blue_score += blue_delta
+        progression.append({
+            "time": as_int(action.get("offset_time", action.get("time"))),
+            "blue_score": blue_score,
+            "red_score": red_score,
+        })
+    return progression
 
 
-def _score_bucket(margin: int) -> str:
-    if margin <= 1:
-        return "nail-biters"
-    if margin <= 3:
-        return "controlled wins"
-    return "blowouts"
+def compute_biggest_deficit(
+    progression: list[dict[str, int]],
+    winner: str,
+) -> dict[str, int] | None:
+    """Return the largest score deficit overcome by the eventual winner, if any."""
+    if winner not in {"red", "blue"} or not progression:
+        return None
+
+    worst: dict[str, int] | None = None
+    for step in progression:
+        winner_score = step["red_score"] if winner == "red" else step["blue_score"]
+        loser_score = step["blue_score"] if winner == "red" else step["red_score"]
+        deficit = loser_score - winner_score
+        if deficit > 0 and (worst is None or deficit > worst["deficit"]):
+            worst = {
+                "deficit": deficit,
+                "winner_score": winner_score,
+                "loser_score": loser_score,
+            }
+    return worst
 
 
-def _scoring_event_count(game: dict[str, Any]) -> int:
-    total = 0
-    for player in chain(game.get("red_team") or [], game.get("blue_team") or []):
-        frequencies = player.get("action_frequencies") or {}
-        for action_name, positions in frequencies.items():
-            if action_name in NON_SCORING_ACTIONS or not isinstance(positions, dict):
-                continue
-            total += sum(as_int(count) for count in positions.values())
-    return total
+def build_anonymized_replay(
+    game_info: dict[str, Any],
+    actions: list[dict[str, Any]],
+    action_catalog: ActionCatalog | None,
+) -> dict[str, Any]:
+    """Build an anonymized goal-by-goal replay of one game (no player names or IDs)."""
+    red_score = 0
+    blue_score = 0
+    events: list[dict[str, Any]] = []
 
-
-def _anonymous_player_streaks(games: list[dict[str, Any]]) -> dict[str, int]:
-    current: dict[int, tuple[str, int]] = {}
-    running: dict[int, tuple[str, int]] = {}
-    longest = {"W": 0, "L": 0}
-
-    # The repository returns games newest first. Walk them chronologically.
-    for game in reversed(games):
-        _, _, winner = _game_result(game)
-        for side in ("red", "blue"):
-            if winner == side:
-                result = "W"
-            elif winner == "draw":
-                result = "D"
-            else:
-                result = "L"
-
-            for player in game.get(f"{side}_team") or []:
-                pid = player_id(player)
-                if not pid:
-                    continue
-                if result == "D":
-                    # Draws break season records but are ignored for current form.
-                    running.pop(pid, None)
-                    continue
-                for streaks in (current, running):
-                    previous, count = streaks.get(pid, ("", 0))
-                    streaks[pid] = (result, count + 1 if previous == result else 1)
-                longest[result] = max(longest[result], running[pid][1])
+    for action in actions:
+        action_type = str(action.get("action_type") or action.get("name") or "")
+        side = str(action.get("side") or "")
+        if action_type != "swap_players" and action_catalog is not None:
+            red_delta, blue_delta = action_catalog.score_delta({"name": action_type, "side": side})
+            red_score += red_delta
+            blue_score += blue_delta
+        events.append({
+            "time": as_int(action.get("offset_time", action.get("time"))),
+            "side": side,
+            "position": None if action_type == "swap_players" else action.get("position"),
+            "action_type": action_type,
+            "red_score": red_score,
+            "blue_score": blue_score,
+        })
 
     return {
-        "current_win": max((count for mark, count in current.values() if mark == "W"), default=0),
-        "current_loss": max((count for mark, count in current.values() if mark == "L"), default=0),
-        "longest_win": longest["W"],
-        "longest_loss": longest["L"],
+        "date": safe_datetime(game_info.get("start_time")).isoformat(),
+        "game_type": game_type_key(game_info.get("game_type")),
+        "duration_seconds": as_int(game_info.get("duration")),
+        "red_score": as_int(game_info.get("red_final_score")),
+        "blue_score": as_int(game_info.get("blue_final_score")),
+        "events": events,
     }
 
 
-def _fact(label: str, value: str, detail: str) -> dict[str, str]:
-    return {"label": label, "value": value, "detail": detail}
+def viewer_time_zone(name: str | None) -> ZoneInfo:
+    """Return the viewer's IANA time zone, or UTC when the name is missing or unknown."""
+    try:
+        return ZoneInfo(name or "UTC")
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        return ZoneInfo("UTC")
 
 
-def _format_streak(mark: str, count: int) -> str:
-    return f"{mark}{count}" if count else "—"
+def build_time_of_day_distribution(
+    games: list[dict[str, Any]],
+    time_zone: str | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    """Bucket games into 96 quarter-hour slots (00:00..23:45, viewer's time) and identify the busiest slot."""
+    if not games:
+        return [], None
+
+    zone = viewer_time_zone(time_zone)
+    quarter_hourly: Counter[int] = Counter()
+    for game in games:
+        game_time = safe_datetime(game.get("date")).replace(tzinfo=UTC).astimezone(zone)
+        slot = game_time.hour * 4 + game_time.minute // 15
+        quarter_hourly[slot] += 1
+
+    def _slot_dict(slot_index: int) -> dict[str, Any]:
+        hour = slot_index // 4
+        minute = (slot_index % 4) * 15
+        return {
+            "slot": slot_index,
+            "hour": hour,
+            "minute": minute,
+            "label": f"{hour:02d}:{minute:02d}",
+            "games": quarter_hourly[slot_index],
+        }
+
+    distribution = [_slot_dict(slot) for slot in range(QUARTER_HOUR_SLOTS)]
+    busiest_slot_index = min(
+        quarter_hourly,
+        key=lambda slot: (-quarter_hourly[slot], slot),
+    )
+    return distribution, _slot_dict(busiest_slot_index)
 
 
-def build_public_stats(games: list[dict[str, Any]], player_count: int = 0) -> dict[str, Any]:
+def build_public_stats(
+    games: list[dict[str, Any]],
+    *,
+    player_count: int | None = None,
+    latest_game_replay: dict[str, Any] | None = None,
+    time_zone: str | None = None,
+) -> dict[str, Any]:
     total_games = len(games)
-    total_points = 0
-    scoring_events = 0
-    strict_games = 0
-    durations = []
-    biggest_margin = None
-    winner_counts = Counter()
-    duration_buckets = Counter()
-    score_buckets = Counter()
-    half_hourly = Counter()
-    recent_games = []
+    total_duration = 0
+    total_goals = 0
+    recent_games: list[dict[str, Any]] = []
+    season_player_ids: set[int] = set()
 
     for game in games:
-        red_score, blue_score, winner = _game_result(game)
-        game_type = _game_type_key(game.get("game_type"))
+        red_score, blue_score, winner = game_result(game)
+        game_type = game_type_key(game.get("game_type"))
         game_time = safe_datetime(game.get("date"))
         duration = as_int(game.get("duration_seconds"))
-        margin = abs(red_score - blue_score)
 
-        total_points += red_score + blue_score
-        scoring_events += _scoring_event_count(game)
-        if game_type == "strict":
-            strict_games += 1
-        if duration > 0:
-            durations.append(duration)
-        if biggest_margin is None or margin > biggest_margin:
-            biggest_margin = margin
+        for participant in chain(game.get("red_team") or [], game.get("blue_team") or []):
+            pid = player_id(participant)
+            if pid:
+                season_player_ids.add(pid)
+            # All six kinds of goal; switches are not part of these counts.
+            for by_position in (participant.get("action_frequencies") or {}).values():
+                total_goals += sum(by_position.values())
 
-        winner_counts[winner] += 1
-        duration_buckets[_duration_bucket(duration)] += 1
-        score_buckets[_score_bucket(margin)] += 1
-        half_hourly[game_time.hour * 2 + game_time.minute // 30] += 1
+        total_duration += max(duration, 0)
 
-        if len(recent_games) < 8:
+        if len(recent_games) < 6:
             recent_games.append({
                 "date": game_time.isoformat(),
                 "game_type": game_type,
@@ -152,79 +207,34 @@ def build_public_stats(games: list[dict[str, Any]], player_count: int = 0) -> di
                 "duration_seconds": duration,
             })
 
-    total_duration = sum(durations)
-    avg_duration = total_duration / len(durations) if durations else None
-    points_per_minute = total_points / (total_duration / 60) if total_duration else None
-    closest_share = score_buckets["nail-biters"] / total_games if total_games else None
-    red_win_rate = winner_counts["red"] / total_games if total_games else None
-
-    hourly_distribution = []
-    peak_time = "—"
-    peak_detail = "Not enough matches yet."
-    if half_hourly:
-        peak_slot, peak_count = half_hourly.most_common(1)[0]
-        peak_time = f"{peak_slot // 2:02d}:{(peak_slot % 2) * 30:02d}"
-        peak_detail = f"{peak_count} games started around then"
-        hourly_distribution = [
-            {
-                "slot": slot,
-                "hour": slot // 2,
-                "minute": (slot % 2) * 30,
-                "games": half_hourly[slot],
-            }
-            for slot in range(48)
-        ]
-
-    streaks = _anonymous_player_streaks(games)
-    pace = round((points_per_minute or 0) * 10) / 10
-    drama_rate = round((closest_share or 0) * 100)
-    hot_hand = _format_streak("W", streaks["current_win"])
-    cold_spell = _format_streak("L", streaks["current_loss"])
-    season_heater = _format_streak("W", streaks["longest_win"])
-    rough_patch = _format_streak("L", streaks["longest_loss"])
-    table_bias = f"Red {round(red_win_rate * 100)}%" if red_win_rate is not None else "—"
+    time_of_day, busiest_slot = build_time_of_day_distribution(games, time_zone)
+    active_season_players = len(season_player_ids) if player_count is None else player_count
 
     return {
         "metrics": {
             "games_tracked": total_games,
-            "player_count": player_count,
-            "strict_share": strict_games / total_games if total_games else None,
-            "average_duration_seconds": avg_duration,
-            "fastest_game_seconds": min(durations, default=None),
-            "longest_game_seconds": max(durations, default=None),
-            "total_points": total_points,
-            "goals_tracked": scoring_events or total_points,
-            "points_per_minute": points_per_minute,
-            "closest_game_share": closest_share,
-            "biggest_margin": biggest_margin,
-            "red_win_rate": red_win_rate,
-            "blue_win_rate": winner_counts["blue"] / total_games if total_games else None,
+            "player_count": active_season_players,
+            "total_duration_seconds": total_duration,
+            "total_goals": total_goals,
         },
         "charts": {
-            "winner_split": dict(winner_counts),
-            "duration_buckets": dict(duration_buckets),
-            "score_buckets": dict(score_buckets),
-            "hourly_distribution": hourly_distribution,
+            "time_of_day": time_of_day,
+            "busiest_slot": busiest_slot,
         },
-        "facts": [
-            _fact("Peak slot", peak_time, peak_detail),
-            _fact("Chaos index", f"{pace} pts/min", "Average scoring pace this season."),
-            _fact("Drama rate", f"{drama_rate}%", "Matches decided by one point or less."),
-            _fact("Hot hand", hot_hand, "Longest current winning streak."),
-            _fact("Cold spell", cold_spell, "Longest current losing streak."),
-            _fact("Season heater", season_heater, "Best win streak in this season."),
-            _fact("Rough patch", rough_patch, "Longest losing run in this season."),
-            _fact("Table bias check", table_bias, "How often red wins this season."),
-        ],
         "recent_games": recent_games,
+        "last_game_replay": latest_game_replay,
     }
+
+
+def _format_streak(mark: str | None, count: int) -> str:
+    return f"{mark}{count}" if mark and count else "—"
 
 
 def build_player_contributions(games: list[dict[str, Any]]) -> list[dict[str, Any]]:
     stats: dict[int, dict[str, Any]] = {}
 
     for game in reversed(games):
-        red_score, blue_score, winner = _game_result(game)
+        red_score, blue_score, winner = game_result(game)
         margin = red_score - blue_score
         for side, swing in (("red", margin), ("blue", -margin)):
             won = winner == side
@@ -271,8 +281,8 @@ def build_player_contributions(games: list[dict[str, Any]]) -> list[dict[str, An
 
 def build_duo_chemistry(games: list[dict[str, Any]]) -> list[dict[str, Any]]:
     duo_stats: dict[tuple[int, int], dict[str, Any]] = {}
-    for game in games:
-        _, _, winner = _game_result(game)
+    for game in reversed(games):
+        _, _, winner = game_result(game)
         for side in ("red", "blue"):
             team = game.get(f"{side}_team") or []
             if len(team) != 2:
@@ -291,22 +301,38 @@ def build_duo_chemistry(games: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "players": [{"id": pid, "username": names[pid]} for pid in key],
                     "games": 0,
                     "wins": 0,
+                    "losses": 0,
+                    "results": [],
                 }
             row = duo_stats[key]
             row["games"] += 1
-            row["wins"] += int(winner == side)
+            if winner == side:
+                row["wins"] += 1
+                row["results"].append("W")
+            elif winner != "draw":
+                row["losses"] += 1
+                row["results"].append("L")
 
+    result = []
     for row in duo_stats.values():
-        row["win_rate"] = row["wins"] / row["games"]
-    return sorted(duo_stats.values(), key=lambda row: (row["games"], row["win_rate"]), reverse=True)
+        result.append({
+            "player_ids": row["player_ids"],
+            "players": row["players"],
+            "games": row["games"],
+            "wins": row["wins"],
+            "losses": row["losses"],
+            "win_rate": row["wins"] / row["games"],
+            "last_10_results": row["results"][-10:],
+        })
+    return sorted(result, key=lambda row: (row["games"], row["win_rate"]), reverse=True)
 
 
 def build_opponent_network(games: list[dict[str, Any]]) -> list[dict[str, Any]]:
     opponent_stats: dict[tuple[int, int], dict[str, Any]] = {}
-    for game in games:
+    for game in reversed(games):
         red_team = game.get("red_team") or []
         blue_team = game.get("blue_team") or []
-        _, _, winner = _game_result(game)
+        _, _, winner = game_result(game)
         for red_player in red_team:
             red_id = player_id(red_player)
             for blue_player in blue_team:
@@ -319,6 +345,7 @@ def build_opponent_network(games: list[dict[str, Any]]) -> list[dict[str, Any]]:
                         "players": {},
                         "games": 0,
                         "wins_by_player": {str(pid): 0 for pid in key},
+                        "results": [],
                     }
                 row = opponent_stats[key]
                 row["players"][red_id] = red_player.get("username")
@@ -326,8 +353,10 @@ def build_opponent_network(games: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 row["games"] += 1
                 if winner == "red":
                     row["wins_by_player"][str(red_id)] += 1
+                    row["results"].append("W" if key[0] == red_id else "L")
                 elif winner == "blue":
                     row["wins_by_player"][str(blue_id)] += 1
+                    row["results"].append("W" if key[0] == blue_id else "L")
 
     result = []
     for key, row in opponent_stats.items():
@@ -336,6 +365,8 @@ def build_opponent_network(games: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "players": [{"id": pid, "username": row["players"][pid]} for pid in key],
             "games": row["games"],
             "wins_by_player": row["wins_by_player"],
+            "perspective_player_id": key[0],
+            "last_10_results": row["results"][-10:],
         })
     return sorted(result, key=lambda row: row["games"], reverse=True)
 

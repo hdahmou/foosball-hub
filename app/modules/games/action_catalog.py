@@ -31,6 +31,10 @@ class ActionType:
         return bool(self.actor_impact or self.other_impact)
 
     @property
+    def is_positive_goal(self) -> bool:
+        return self.actor_impact > 0 or self.other_impact < 0
+
+    @property
     def label(self) -> str:
         return self.name.replace("_", " ").capitalize()
 

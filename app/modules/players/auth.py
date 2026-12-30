@@ -6,7 +6,7 @@ import bcrypt
 
 
 BCRYPT_MAX_PASSWORD_BYTES = 72
-RESET_PASSWORD_BYTES = 18
+RESET_PASSWORD_BYTES = 9  # 12 characters, shown in three groups of four
 
 
 def password_byte_length(password: str | bytes) -> int:

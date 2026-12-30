@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import psycopg2.extras
@@ -33,7 +33,7 @@ class Repository(BaseRepository):
                         row.get("player_id"),
                         row.get("route"),
                         row.get("event_name"),
-                        row.get("time") or datetime.now(timezone.utc),
+                        row.get("time") or datetime.now(UTC),
                         psycopg2.extras.Json(row.get("properties") or {}),
                     )
                     for row in values

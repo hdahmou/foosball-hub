@@ -103,6 +103,12 @@ class GameRegistrantTests(unittest.TestCase):
         self.assertIsNone(self.repository.inserted_registered_by_player_id)
         self.assertEqual(self.repository.inserted_season_id, 5)
 
+    def test_rejects_game_with_inactive_or_unknown_player(self):
+        self.repository.active_player_ids = {1, 2, 3}
+        with self.assertRaisesRegex(InvalidMessageError, "All four players must be active.*4"):
+            self.service.add_game(_live_game_request().encode())
+        self.assertEqual(self.repository.events, ["lock", "insert_message", "rollback"])
+
 
 def _parsed_game():
     return {
@@ -147,6 +153,12 @@ class _FakeRepository:
         self.inserted_registered_by_player_id = None
         self.inserted_red_score = None
         self.inserted_blue_score = None
+        self.active_player_ids = None
+
+    def get_active_player_ids(self, player_ids):
+        if self.active_player_ids is None:
+            return set(player_ids)
+        return set(player_ids) & set(self.active_player_ids)
 
     def acquire_advisory_lock(self):
         self.events.append("lock")

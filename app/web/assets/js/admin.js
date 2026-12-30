@@ -1,334 +1,555 @@
+// Admin: Players, Seasons and Games. Each page is one list; a row opens in place to show what can be done.
 import { request } from "./api.js";
-import { $, $$, hideMessage, showMessage, escapeHtml } from "./dom.js";
-import { applySessionPayload } from "./session.js";
-import { invalidateSeasonData, state } from "./state.js";
-import { setBusy, toast } from "./ui.js";
-import { seasonLabel } from "./utils.js";
-import { track } from "./telemetry.js";
+import { face } from "./avatars.js";
+import { $, escapeHtml, openConfirm } from "./dom.js";
+import { gameRow, groupByDay } from "./game-row.js";
+import { ICONS } from "./icons.js";
+import { invalidateData, state } from "./state.js";
+import { pageError, pageLoading, toast } from "./ui.js";
+import { calendarDay, formatDayMonth, formatFullDate, formatShortDay, formatWeekday, isMe, passwordGroups, plural } from "./utils.js";
 
-const ADMIN_PLAYERS_PAGE_SIZE = 10;
-const GENERATED_PASSWORD_LENGTH = 14;
-const GENERATED_PASSWORD_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%";
+const PAGE = 20;
+let page = "players";
+let applySession = null;
+let newPlayer = { name: "", competitive: true, admin: false };
+let typedDay = ""; // the day in the season form that is open
+let problem = ""; // what went wrong with the form that is open
+let searchTimer = null;
 
-function generatedPassword() {
-  const values = new Uint32Array(GENERATED_PASSWORD_LENGTH);
-  const cryptoApi = window.crypto || window.msCrypto;
-  if (cryptoApi?.getRandomValues) cryptoApi.getRandomValues(values);
-  else values.forEach((_, index) => { values[index] = Math.floor(Math.random() * GENERATED_PASSWORD_CHARS.length); });
-  return Array.from(values, (value) => GENERATED_PASSWORD_CHARS[value % GENERATED_PASSWORD_CHARS.length]).join("");
-}
+export async function loadAdmin(tab = "players", { force = false, onSession = null } = {}) {
+  const content = $("#adminContent");
+  const tools = $("#adminSubnavTools");
+  if (!content || !tools) return;
+  page = tab;
+  applySession = onSession || applySession;
+  problem = "";
+  bindOnce(content, tools);
 
-export function refreshGeneratedAdminPassword({ select = false } = {}) {
-  const input = $("#adminPlayerPassword");
-  if (!input) return "";
-  input.value = generatedPassword();
-  if (select) {
-    input.focus();
-    input.select();
-  }
-  return input.value;
-}
-
-function seasonDateEditor(season, previous) {
-  if (season.status !== "scheduled") return "";
-  const earliest = new Date(previous?.status === "scheduled" ? previous.start_date : Date.now());
-  earliest.setUTCDate(earliest.getUTCDate() + 1);
-  const min = earliest.toISOString().slice(0, 10);
-  const max = season.end_date ? `max="${escapeHtml(season.end_date)}"` : "";
-  return `
-    <details name="season-dates">
-      <summary class="ghost-button small" aria-label="Edit start date for Season ${escapeHtml(season.id)}">Edit start date</summary>
-      <form class="admin-form" data-season-id="${escapeHtml(season.id)}">
-        <label>New start date (UTC)
-          <input type="date" name="start_date" required value="${escapeHtml(season.start_date)}" min="${min}" ${max} />
-        </label>
-        ${previous ? `<small class="field-hint">Season ${escapeHtml(previous.id)} will end the day before this date.</small>` : ""}
-        <div class="admin-actions-row">
-          <button type="submit" class="primary-button small">Save date</button>
-          <button type="reset" class="ghost-button small">Cancel</button>
-        </div>
-        <div class="message hidden" role="status"></div>
-      </form>
-    </details>
-  `;
-}
-
-function renderSeasonList(seasons = []) {
-  const container = $("#adminSeasonList");
-  if (!container) return;
-  if (!seasons.length) {
-    container.innerHTML = `<div class="empty-state">No seasons yet.</div>`;
+  const allowed = Boolean(state.authenticated && state.me?.is_admin);
+  $("#adminPage .abar-t")?.classList.toggle("hidden", !allowed);
+  if (!allowed) {
+    tools.innerHTML = "";
+    content.innerHTML = `<section class="empty"><h2>Only admins can open this page</h2></section>`;
     return;
   }
-  // Seasons arrive newest first, so the following row is the preceding season.
-  container.innerHTML = seasons.map((season, index) => `
-    <div class="admin-list-row">
-      <strong>Season ${escapeHtml(season.id)}</strong>
-      <small>${escapeHtml(seasonLabel(season))}</small>
-      ${seasonDateEditor(season, seasons[index + 1])}
-    </div>
-  `).join("");
-}
 
-function renderPlayerRows(players = []) {
-  const body = $("#adminPlayersBody");
-  if (!body) return;
-  const pageLabel = $("#adminPlayersPageLabel");
-  const pageCount = Math.max(1, Math.ceil(players.length / ADMIN_PLAYERS_PAGE_SIZE));
-  state.adminPlayersPage = Math.min(Math.max(1, Number(state.adminPlayersPage) || 1), pageCount);
-  const start = (state.adminPlayersPage - 1) * ADMIN_PLAYERS_PAGE_SIZE;
-  const pagePlayers = players.slice(start, start + ADMIN_PLAYERS_PAGE_SIZE);
-  if (pageLabel) pageLabel.textContent = `Page ${state.adminPlayersPage} of ${pageCount}`;
-  $$("[data-admin-players-page]").forEach((button) => {
-    const direction = button.dataset.adminPlayersPage;
-    button.disabled = direction === "prev" ? state.adminPlayersPage <= 1 : state.adminPlayersPage >= pageCount;
-  });
-  if (!players.length) {
-    body.innerHTML = `<tr><td colspan="4" class="empty-state">No players yet.</td></tr>`;
-    return;
-  }
-  body.innerHTML = pagePlayers.map((player) => {
-    const isSelf = Number(player.id) === Number(state.me?.id);
-    return `
-      <tr>
-        <td data-label="Player"><span class="admin-player-cell"><strong>${escapeHtml(player.username)}</strong><small>#${escapeHtml(player.id)}</small></span></td>
-        <td data-label="Mode"><span class="admin-mode-pill ${player.is_competitive ? "competitive" : "casual"}">${player.is_competitive ? "Competitive" : "Casual"}</span></td>
-        <td data-label="Role">
-          <label class="compact-check">
-            <input type="checkbox" data-admin-role-player="${escapeHtml(player.id)}" ${player.is_admin ? "checked" : ""} ${isSelf ? "disabled" : ""} />
-            Admin
-          </label>
-        </td>
-        <td data-label="Actions">
-          <div class="admin-row-actions">
-            <button type="button" class="ghost-button small" data-admin-reset-password="${escapeHtml(player.id)}">Reset password</button>
-            <button type="button" class="danger-button small" data-admin-delete-player="${escapeHtml(player.id)}" data-admin-player-name="${escapeHtml(player.username)}">Delete</button>
-          </div>
-        </td>
-      </tr>
-    `;
-  }).join("");
-}
-
-export function changeAdminPlayersPage(direction) {
-  const players = state.adminDashboard?.players || [];
-  const pageCount = Math.max(1, Math.ceil(players.length / ADMIN_PLAYERS_PAGE_SIZE));
-  state.adminPlayersPage += direction === "next" ? 1 : -1;
-  state.adminPlayersPage = Math.min(Math.max(1, state.adminPlayersPage), pageCount);
-  renderPlayerRows(players);
-  track("admin.players_page", { page: state.adminPlayersPage });
-}
-
-export function setAdminPanel(panel = "players") {
-  const allowed = ["players", "seasons", "maintenance"];
-  const normalized = allowed.includes(panel) ? panel : "players";
-  state.adminPanel = normalized;
-  $$("[data-admin-panel]").forEach((section) => {
-    section.classList.toggle("hidden", section.dataset.adminPanel !== normalized);
-  });
-  $$("[data-admin-tab]").forEach((button) => {
-    const active = button.dataset.adminTab === normalized;
-    button.classList.toggle("active", active);
-    button.setAttribute("aria-current", active ? "true" : "false");
-  });
-  track("admin.section_view", { section: normalized });
-}
-
-function applyAdminBootstrap(data) {
-  if (data?.me) applySessionPayload(data.me);
-  state.adminDashboard = data || null;
-  state.loaded.admin = true;
-}
-
-export function renderAdminDashboard() {
-  const locked = $("#adminLocked");
-  const dashboard = $("#adminDashboard");
-  const isAdmin = Boolean(state.me?.is_admin);
-  locked?.classList.toggle("hidden", isAdmin);
-  dashboard?.classList.toggle("hidden", !isAdmin);
-  if (!isAdmin) return;
-
-  setAdminPanel(state.adminPanel || "players");
-  renderSeasonList(state.adminDashboard?.seasons || []);
-  renderPlayerRows(state.adminDashboard?.players || []);
-  if (!$("#adminPlayerPassword")?.value) refreshGeneratedAdminPassword();
-}
-
-export async function loadAdminDashboard({ force = false } = {}) {
-  hideMessage("#adminMessage");
-  if (state.loaded.admin && !force) {
-    renderAdminDashboard();
-    return Boolean(state.me?.is_admin);
-  }
-  try {
-    const data = await request("/admin/api/bootstrap");
-    applyAdminBootstrap(data);
-    renderAdminDashboard();
-    track("admin.view", { allowed: true });
-    return true;
-  } catch (error) {
-    state.loaded.admin = false;
-    renderAdminDashboard();
-    showMessage("#adminLockedMessage", error.message || "Admin access required.", "error");
-    track("admin.view", { allowed: false });
-    return false;
-  }
-}
-
-function mergeBootstrap(result) {
-  if (result?.bootstrap) {
-    applyAdminBootstrap(result.bootstrap);
-    renderAdminDashboard();
-  }
-}
-
-export async function submitAdminPlayer(event) {
-  event.preventDefault();
-  const form = event.target;
-  const button = $("#adminCreatePlayerButton");
-  hideMessage("#adminMessage");
-  setBusy(button, true, "Creating…");
-  try {
-    const payload = {
-      username: $("#adminPlayerUsername")?.value.trim(),
-      password: $("#adminPlayerPassword")?.value || refreshGeneratedAdminPassword(),
-      is_competitive: Boolean($("#adminPlayerCompetitive")?.checked),
-      is_admin: Boolean($("#adminPlayerAdmin")?.checked),
-    };
-    const result = await request("/admin/api/players", { method: "POST", body: JSON.stringify(payload) });
-    state.adminPlayersPage = 1;
-    mergeBootstrap(result);
-    form.reset();
-    refreshGeneratedAdminPassword();
-    showMessage("#adminMessage", result.message || "Player created.", "success");
-    toast("Player created.", "success");
-    track("admin.player_create", { player_id: result.player_id || null }, { flushNow: true });
-  } catch (error) {
-    showMessage("#adminMessage", `Could not create player: ${error.message}`, "error");
-  } finally {
-    setBusy(button, false);
-  }
-}
-
-export async function deleteAdminPlayer(button) {
-  const playerId = button?.dataset.adminDeletePlayer;
-  if (!playerId) return;
-  const playerName = button?.dataset.adminPlayerName || "this player";
-  if (!window.confirm(`Deactivate ${playerName}? They will disappear from the app, but historical games will keep their stats.`)) return;
-  hideMessage("#adminMessage");
-  setBusy(button, true, "Deleting…");
-  try {
-    const result = await request(`/admin/api/players/${encodeURIComponent(playerId)}`, { method: "DELETE" });
-    track("admin.player_delete", { player_id: Number(playerId), self_deleted: Boolean(result.self_deleted) }, { flushNow: true });
-    if (result.self_deleted) {
-      applySessionPayload(result.me);
-      state.adminDashboard = null;
-      state.loaded.admin = false;
-      renderAdminDashboard();
-      showMessage("#adminLockedMessage", result.message || "Your account was deactivated.", "info");
-      toast("Your account was deactivated.", "info", 3200);
+  tools.innerHTML = TOOLS[page]();
+  if (force || !state.adminBootstrap || (page === "games" && !state.adminGamesData)) {
+    if (!content.childElementCount || !state.adminBootstrap) pageLoading(content);
+    try {
+      const [boot, games] = await Promise.all([
+        force || !state.adminBootstrap ? request("/admin/api/bootstrap") : null,
+        page === "games" && (force || !state.adminGamesData) ? request(`/admin/api/games?limit=${PAGE}&offset=0`) : null,
+      ]);
+      if (boot) {
+        if (applySession && boot.me) applySession(boot.me);
+        keepBootstrap(boot);
+      }
+      if (games) state.adminGamesData = games;
+    } catch (err) {
+      pageError(content, err, () => loadAdmin(tab, { force: true, onSession }));
       return;
     }
-    mergeBootstrap(result);
-    showMessage("#adminMessage", result.message || "Player deactivated.", "success");
-    toast("Player deactivated.", "success");
-  } catch (error) {
-    showMessage("#adminMessage", `Could not delete player: ${error.message}`, "error");
-  } finally {
-    setBusy(button, false);
   }
+  draw();
 }
 
-export async function submitAdminSeason(event) {
-  event.preventDefault();
-  const form = event.target;
-  const seasonId = form.dataset.seasonId;
-  const button = $('button[type="submit"]', form);
-  const errorMessage = $(".message", form);
-  const path = seasonId ? `/admin/api/seasons/${encodeURIComponent(seasonId)}/start-date` : "/admin/api/seasons";
-  hideMessage("#adminMessage");
-  hideMessage(errorMessage);
-  setBusy(button, true, seasonId ? "Saving…" : "Creating…");
-  try {
-    const result = await request(path, {
-      method: seasonId ? "PUT" : "POST",
-      body: JSON.stringify({ start_date: form.elements.start_date.value }),
-    });
-    invalidateSeasonData();
-    mergeBootstrap(result);
-    if (!seasonId) form.reset();
-    showMessage("#adminMessage", result.message, "success");
-    toast(result.message, "success");
-    track(seasonId ? "admin.season_reschedule" : "admin.season_create", { season_id: result.season.id }, { flushNow: true });
-  } catch (error) {
-    showMessage(errorMessage || "#adminMessage", error.message, "error");
-  } finally {
-    setBusy(button, false);
-  }
+function keepBootstrap(boot) {
+  if (!boot) return;
+  state.adminBootstrap = boot;
+  if (boot.me) applySession?.(boot.me); // there can be a new player
+  state.seasons = boot.seasons || state.seasons;
 }
 
-export async function updateAdminRole(checkbox) {
-  const playerId = checkbox?.dataset.adminRolePlayer;
-  if (!playerId) return;
-  const previous = !checkbox.checked;
-  checkbox.disabled = true;
-  hideMessage("#adminMessage");
-  try {
-    const result = await request(`/admin/api/players/${encodeURIComponent(playerId)}/admin-role`, {
-      method: "PUT",
-      body: JSON.stringify({ is_admin: Boolean(checkbox.checked) }),
-    });
-    mergeBootstrap(result);
-    track("admin.role_update", { player_id: Number(playerId), is_admin: Boolean(checkbox.checked) }, { flushNow: true });
-    showMessage("#adminMessage", result.message || "Admin role updated.", "success");
-    toast("Admin role updated.", "success", 2400);
-  } catch (error) {
-    checkbox.checked = previous;
-    showMessage("#adminMessage", `Could not update admin role: ${error.message}`, "error");
-  } finally {
-    checkbox.disabled = false;
-  }
+// After a change every other page has to load again, but not this one
+function changed(boot) {
+  invalidateData();
+  keepBootstrap(boot);
 }
 
-export async function resetAdminPassword(button) {
-  const playerId = button?.dataset.adminResetPassword;
-  if (!playerId) return;
-  hideMessage("#adminMessage");
-  setBusy(button, true, "Resetting…");
-  try {
-    const result = await request(`/admin/api/players/${encodeURIComponent(playerId)}/reset-password`, { method: "POST" });
-    mergeBootstrap(result);
-    track("admin.password_reset", { player_id: Number(playerId) }, { flushNow: true });
-    const password = result.qr_code_content || "";
-    $("#adminResetPasswordOutput")?.classList.remove("hidden");
-    const output = $("#adminResetPasswordValue");
-    if (output) output.value = password;
-    showMessage("#adminMessage", result.message || "Password reset.", "success");
-    toast("Password reset. Copy the new initial password now.", "success", 4200);
-  } catch (error) {
-    showMessage("#adminMessage", `Could not reset password: ${error.message}`, "error");
-  } finally {
-    setBusy(button, false);
-  }
+/* ---------------------------------------------------------------- Parts */
+
+const button = (label, attributes, tone = "secondary") => `<button class="btn" type="button" data-tone="${tone}" ${attributes}><span>${label}</span></button>`;
+const switcher = (on, label, attributes) => `<button class="sw" type="button" role="switch" aria-checked="${on}" aria-label="${escapeHtml(label)}" ${attributes}><i>${ICONS.lock}</i></button>`;
+const search = (id, placeholder, value, extra = "") => `<label class="abar-s">${ICONS.search}<input type="search" id="${id}" placeholder="${placeholder}" aria-label="${placeholder}" value="${escapeHtml(value)}" autocomplete="off" ${extra}/></label>`;
+const add = (label, what) => `<button class="btn" type="button" data-tone="secondary" data-size="sm" data-do="${what}"><svg class="btn-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11"/></svg><span>${label}</span></button>`;
+
+const TOOLS = {
+  players: () => search("adminFindPlayer", "Find a player", state.adminPlayerSearch) + add("New player", "new-player"),
+  seasons: () => add("New season", "new-season"),
+  games: () => search("adminFindGame", "Game number", state.adminGameSearch, `inputmode="numeric" `),
+};
+
+const heads = (names) => `<div class="ad-h ad-cols" aria-hidden="true">${names.map((name) => `<span>${name}</span>`).join("")}</div>`;
+
+function group(title, rows, { small = "", tall = false } = {}) {
+  if (!rows.length) return "";
+  return `<section class="ad-g"${tall ? ` data-tall="yes"` : ""}><h2>${escapeHtml(title)}${small ? `<small>${small}</small>` : ""}</h2><div>${rows.join("")}</div></section>`;
 }
 
-export async function submitDeleteGame(event) {
-  event.preventDefault();
-  const button = $("#adminDeleteGameButton");
-  const input = $("#adminDeleteGameId");
-  const gameId = input?.value;
-  hideMessage("#adminMessage");
-  setBusy(button, true, "Deleting…");
-  try {
-    const result = await request(`/admin/api/games/${encodeURIComponent(gameId)}`, { method: "DELETE" });
-    mergeBootstrap(result);
-    track("admin.game_delete", { game_id: Number(gameId) }, { flushNow: true });
-    event.target.reset();
-    showMessage("#adminMessage", result.message || "Game deleted.", "success");
-    toast("Game deleted.", "success");
-  } catch (error) {
-    showMessage("#adminMessage", `Could not delete game: ${error.message}`, "error");
-  } finally {
-    setBusy(button, false);
+// A row. what: the button that opens it, or nothing when there is nothing to do. body: shown when it is open.
+function row(cells, { what = "", label = "", body = "", kind = "ad-cols" } = {}) {
+  const open = Boolean(body);
+  return `<div class="ad-r"${open ? ` data-open="yes"` : ""}>${
+    what
+      ? `<button class="ad-c ${kind}" type="button" ${what} aria-expanded="${open}" aria-label="${escapeHtml(label)}">${cells}${ICONS.chevron}</button>`
+      : `<div class="ad-c ${kind}">${cells}</div>`
+  }${body}</div>`;
+}
+
+function draw() {
+  const content = $("#adminContent");
+  if (!content || !state.adminBootstrap) return;
+  const active = content.contains(document.activeElement) ? document.activeElement : null;
+  const key = active && ["id", "data-player", "data-season", "data-game", "data-do"].find((name) => active.hasAttribute(name));
+  const focus = key && `[${key}="${active.getAttribute(key)}"]`;
+  content.innerHTML = `<div class="wrap ad" data-page="${page}">${PAGES[page]()}</div>`;
+  if (focus) $(focus, content)?.focus({ preventScroll: true });
+}
+
+/* ---------------------------------------------------------------- Players */
+
+const tick = (yes) => `<span class="ad-k">${yes ? ICONS.check : ""}</span>`;
+
+const passwordBody = (password, done) => `<div class="ad-s ad-pw"><code>${passwordGroups(password).map((part) => `<span>${escapeHtml(part)}</span>`).join("")}</code><p>Copy it now, it is shown only once.</p><div class="ad-b">${button("Copy password", `data-copy="${escapeHtml(password)}"`)}${button("Done", `data-do="${done}"`)}</div></div>`;
+
+function playerRow(player) {
+  const own = isMe(player.id);
+  const name = escapeHtml(player.username);
+  let body = "";
+  if (state.adminExpandedPlayerId === player.id) {
+    const password = state.adminResetPasswords[player.id];
+    body = password
+      ? passwordBody(password, "close-player")
+      : `<div class="ad-s"><span class="ad-w">Admin${switcher(player.is_admin, `${player.username} is an admin`, `data-do="role"${own ? " disabled" : ""}`)}</span><div class="ad-b">${button("New password", `data-do="password"`)}${own ? "" : button("Remove player", `data-do="remove"`, "danger")}</div></div>`;
   }
+  return row(
+    `<span class="ad-p"${own ? ` data-me="yes"` : ""}>${face(player.username, { size: "sm" })}<b>${name}</b></span><span class="ad-l">${player.last_game_at ? formatShortDay(player.last_game_at) : "–"}</span>${tick(player.is_competitive)}${tick(player.is_admin)}`,
+    { what: `data-player="${player.id}"`, label: player.username, body }
+  );
+}
+
+function newPlayerRow() {
+  const added = state.adminNewPlayerPassword;
+  if (added) {
+    return row(
+      `<span class="ad-p">${face(added.username, { size: "sm" })}<b>${escapeHtml(added.username)}</b></span><span class="ad-l">–</span>${tick(added.is_competitive)}${tick(added.is_admin)}`,
+      { body: passwordBody(added.password, "close-new-player") }
+    );
+  }
+  if (!state.adminNewPlayerOpen) return "";
+  return `<form class="ad-r ad-n ad-cols" data-open="yes" data-form="player"><label class="ad-p"><span class="ad-i">${ICONS.newPlayer}</span><input id="newPlayerName" type="text" maxlength="255" value="${escapeHtml(newPlayer.name)}" placeholder="Name" aria-label="Name" autocomplete="off" /></label><span class="ad-w"><i>Competitive</i>${switcher(newPlayer.competitive, "Competitive", `data-new="competitive"`)}</span><span class="ad-w"><i>Admin</i>${switcher(newPlayer.admin, "Admin", `data-new="admin"`)}</span><div class="ad-b"><button class="btn" type="submit" data-tone="secondary"${newPlayer.name.trim() ? "" : " disabled"}><span>Add player</span></button>${button("Cancel", `data-do="close-new-player"`)}</div>${problem ? `<p class="note" role="alert">${ICONS.warn}${escapeHtml(problem)}</p>` : ""}</form>`;
+}
+
+function playersPage() {
+  const all = state.adminBootstrap.players || [];
+  const typed = state.adminPlayerSearch.trim().toLowerCase();
+  const plain = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const found = typed ? all.filter((player) => plain(player.username).includes(plain(typed))) : all;
+  const part = (name) => found.filter((player) => player.activity_group === name);
+  const season = part("current_season");
+  const showAll = Boolean(typed) || state.adminShowAllPlayers || !season.length;
+  const players = (title, list) => group(title, list.map(playerRow), { small: plural(list.length, "player") });
+  const fresh = newPlayerRow();
+  return `${heads(["Player", "Last game", "Competitive", "Admin"])}${fresh ? group("New player", [fresh], { tall: !state.adminNewPlayerPassword }) : ""}${players("This season", season)}${
+    showAll
+      ? players("Past seasons", part("past_seasons")) + players("Never played", part("never_played"))
+      : all.length > season.length
+        ? `<div class="more">${button(`Show all ${all.length} players`, `data-do="all-players"`)}</div>`
+        : ""
+  }${found.length ? "" : `<p class="ad-none">No player has this name</p>`}`;
+}
+
+const openPlayer = () => state.adminBootstrap.players.find((player) => player.id === state.adminExpandedPlayerId);
+
+async function addPlayer() {
+  const username = newPlayer.name.trim();
+  if (!username) return;
+  const { competitive, admin } = newPlayer;
+  const sure = await openConfirm({
+    title: `Add ${username}?`,
+    picture: face(username, { size: "xl" }),
+    lines: [`${competitive ? "Competitive" : "Non-competitive"}, ${admin ? "admin" : "not an admin"}.`, "The name can't be changed later."],
+    confirmLabel: "Add player",
+  });
+  if (!sure) return;
+  try {
+    const answer = await request("/admin/api/players", { method: "POST", body: JSON.stringify({ username, is_competitive: competitive, is_admin: admin }) });
+    changed(answer.bootstrap);
+    state.adminNewPlayerOpen = false;
+    state.adminNewPlayerPassword = { username, password: answer.password, is_competitive: competitive, is_admin: admin };
+    problem = "";
+  } catch (err) {
+    problem = err.status === 409 ? "Somebody already has this name" : err.message;
+  }
+  draw();
+}
+
+async function setAdmin(element) {
+  const player = openPlayer();
+  if (!player) return;
+  element.style.pointerEvents = "none";
+  try {
+    keepBootstrap((await request(`/admin/api/players/${player.id}/admin-role`, { method: "PUT", body: JSON.stringify({ is_admin: !player.is_admin }) })).bootstrap);
+  } catch (err) {
+    toast(err.message, "error");
+  }
+  draw();
+}
+
+async function makePassword() {
+  const player = openPlayer();
+  if (!player) return;
+  const sure = await openConfirm({
+    title: `New password for ${player.username}?`,
+    picture: face(player.username, { size: "xl" }),
+    lines: ["The old one stops working right away.", "You see the new one only once."],
+    confirmLabel: "New password",
+  });
+  if (!sure) return;
+  try {
+    const answer = await request(`/admin/api/players/${player.id}/reset-password`, { method: "POST" });
+    keepBootstrap(answer.bootstrap);
+    state.adminResetPasswords[player.id] = answer.password || answer.qr_code_content;
+  } catch (err) {
+    toast(err.message, "error");
+  }
+  draw();
+}
+
+async function removePlayer() {
+  const player = openPlayer();
+  if (!player) return;
+  const sure = await openConfirm({
+    title: `Remove ${player.username}?`,
+    picture: face(player.username, { size: "xl" }),
+    lines: [`${player.username} can't sign in anymore. The games stay, without the name.`, "This can't be undone."],
+    confirmLabel: "Remove player",
+    danger: true,
+  });
+  if (!sure) return;
+  try {
+    changed((await request(`/admin/api/players/${player.id}`, { method: "DELETE" })).bootstrap);
+    state.adminExpandedPlayerId = null;
+    toast(`${player.username} removed`);
+  } catch (err) {
+    toast(err.message, "error");
+  }
+  draw();
+}
+
+/* ---------------------------------------------------------------- Seasons */
+
+function shiftDay(day, by) {
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + by);
+  return date.toISOString().slice(0, 10);
+}
+
+const tomorrow = () => shiftDay(new Date().toISOString().slice(0, 10), 1);
+const laterOf = (one, two) => (one > two ? one : two);
+
+// The season before the one that starts on this day
+function seasonBefore(day, not = null) {
+  return state.adminBootstrap.seasons
+    .filter((season) => season.id !== not && season.start_date < day)
+    .sort((a, b) => b.start_date.localeCompare(a.start_date))[0];
+}
+
+function endsText(day, not) {
+  const before = seasonBefore(day, not);
+  if (!before) return "";
+  return `${before.status === "scheduled" ? "The season before it" : "This season"} ends on ${formatWeekday(shiftDay(day, -1), { year: false })}.`;
+}
+
+function dateForm(kind, { value: suggested, min, max = "", save, close, not = "" }) {
+  const value = typedDay || suggested;
+  return `<form class="ad-s ad-d" data-form="${kind}" data-not="${not}"><label class="ad-date">${ICONS.date}<span>${formatWeekday(value, { year: true })}</span><input type="date" name="day" value="${value}" min="${min}"${max ? ` max="${max}"` : ""} required aria-label="First day" /></label><p>${endsText(value, not || null)}</p><div class="ad-b"><button class="btn" type="submit" data-tone="secondary"><span>${save}</span></button>${button("Cancel", `data-do="${close}"`)}</div>${problem ? `<p class="note" role="alert">${ICONS.warn}${escapeHtml(problem)}</p>` : ""}</form>`;
+}
+
+function seasonRow(season) {
+  const planned = season.status === "scheduled";
+  const open = planned && state.adminRescheduleSeasonId === season.id;
+  const cells = `<b>${formatFullDate(season.start_date)}</b><span>${formatFullDate(season.end_date)}</span><span>${planned ? "–" : season.games_count}</span><span>${planned ? "–" : season.players_count}</span>`;
+  if (!planned) return row(cells);
+  const before = seasonBefore(season.start_date, season.id);
+  return row(cells, {
+    what: `data-season="${season.id}"`,
+    label: `Season of ${formatFullDate(season.start_date)}`,
+    body: open
+      ? dateForm("move-season", {
+          value: season.start_date,
+          min: before ? laterOf(tomorrow(), shiftDay(before.start_date, 1)) : tomorrow(),
+          max: season.end_date || "",
+          save: "Save date",
+          close: "close-season",
+          not: season.id,
+        })
+      : "",
+  });
+}
+
+function seasonsPage() {
+  const seasons = state.adminBootstrap.seasons || [];
+  const part = (status) => seasons.filter((season) => season.status === status);
+  const last = seasons.map((season) => season.start_date).sort().at(-1);
+  const first = last ? laterOf(tomorrow(), shiftDay(last, 1)) : tomorrow();
+  const form = state.adminNewSeasonOpen
+    ? `<div class="ad-r" data-open="yes">${dateForm("new-season", { value: first, min: first, save: "Add season", close: "close-new-season" })}</div>`
+    : "";
+  const planned = part("scheduled");
+  return `${heads(["First day", "Last day", "Games", "Players"])}${form ? group("New season", [form], { tall: true }) : ""}${group(planned.length > 1 ? "Next seasons" : "Next season", planned.map(seasonRow))}${group("This season", part("current").map(seasonRow))}${group("Past seasons", part("closed").map(seasonRow))}`;
+}
+
+function dayTile(day) {
+  const date = calendarDay(day);
+  const [, month, year] = formatFullDate(day).split(" ");
+  return `<span class="day"><span>${month} ${year}</span><b>${date.getDate()}</b><small>${date.toLocaleDateString("en-GB", { weekday: "long" })}</small></span>`;
+}
+
+async function addSeason(day) {
+  const sure = await openConfirm({
+    title: "Add a new season?",
+    picture: dayTile(day),
+    lines: [`${seasonBefore(day)?.status === "scheduled" ? "The season before it" : "This season"} ends the day before, and everybody gets a new starting Elo.`, "You can move it until it starts, but not delete it."],
+    confirmLabel: "Add season",
+  });
+  if (!sure) return;
+  try {
+    changed((await request("/admin/api/seasons", { method: "POST", body: JSON.stringify({ start_date: day }) })).bootstrap);
+    state.adminNewSeasonOpen = false;
+    problem = "";
+  } catch (err) {
+    problem = err.message;
+  }
+  draw();
+}
+
+async function moveSeason(id, day) {
+  try {
+    changed((await request(`/admin/api/seasons/${id}/start-date`, { method: "PUT", body: JSON.stringify({ start_date: day }) })).bootstrap);
+    state.adminRescheduleSeasonId = null;
+    problem = "";
+  } catch (err) {
+    problem = err.message;
+  }
+  draw();
+}
+
+/* ---------------------------------------------------------------- Games */
+
+function adminGame(game, open = state.adminExpandedGameId === game.game_id) {
+  return row(`<b>#${game.game_id}</b>${gameRow(game, { last: "", open: false })}`, {
+    kind: "ad-game",
+    what: `data-game="${game.game_id}"`,
+    label: `Game ${game.game_id}`,
+    body: open ? `<div class="ad-s"><div class="ad-b">${button("Delete game", `data-do="delete-game"`, "danger")}</div></div>` : "",
+  });
+}
+
+function gamesPage() {
+  const { games = [], has_more: more = false } = state.adminGamesData || {};
+  const typed = state.adminGameSearch.trim();
+  if (typed && state.adminSearchedGame === null) return `<p class="ad-none">No game has this number</p>`;
+  const list = typed && state.adminSearchedGame ? [state.adminSearchedGame] : games;
+  if (!list.length) return `<p class="ad-none">No games yet</p>`;
+  const days = groupByDay(list);
+  const head = `<div class="ad-h" aria-hidden="true">Number</div>`;
+  return `${head}${days
+    .map((day, index) =>
+      group(day.label, day.games.map((game) => adminGame(game)), {
+        small: typed || (more && index === days.length - 1) ? "" : plural(day.games.length, "game"),
+      })
+    )
+    .join("")}${more && !typed ? `<div class="more">${button("Show more", `data-do="more-games"`)}</div>` : ""}`;
+}
+
+function findGame(value) {
+  state.adminGameSearch = value;
+  window.clearTimeout(searchTimer);
+  const typed = value.trim().replace(/^#/, "");
+  if (!typed) {
+    state.adminSearchedGame = undefined;
+    draw();
+    return;
+  }
+  searchTimer = window.setTimeout(async () => {
+    let game = null;
+    try {
+      if (/^\d+$/.test(typed)) game = (await request(`/admin/api/games/${typed}`)).game || null;
+    } catch (err) {
+      if (err.status !== 404 && err.status !== 422) {
+        toast(err.message, "error");
+        return;
+      }
+    }
+    if (state.adminGameSearch !== value) return; // another number by now
+    state.adminSearchedGame = game;
+    state.adminExpandedGameId = game?.game_id ?? null;
+    draw();
+  }, 220);
+}
+
+async function deleteGame() {
+  const id = state.adminExpandedGameId;
+  const game = [state.adminSearchedGame, ...(state.adminGamesData?.games || [])].find((item) => item?.game_id === id);
+  if (!game) return;
+  const sure = await openConfirm({
+    title: `Delete game #${id}?`,
+    picture: gameRow(game, { last: "", open: false }),
+    lines: ["Stats and Elo are recalculated without it.", "This can't be undone."],
+    confirmLabel: "Delete game",
+    danger: true,
+  });
+  if (!sure) return;
+  try {
+    const answer = await request(`/admin/api/games/${id}`, { method: "DELETE" });
+    const { games, ...rest } = state.adminGamesData || { games: [] };
+    changed(answer.bootstrap);
+    state.adminGamesData = { ...rest, games: games.filter((item) => item.game_id !== id) };
+    state.adminExpandedGameId = null;
+    state.adminSearchedGame = undefined;
+    state.adminGameSearch = "";
+    $("#adminSubnavTools").innerHTML = TOOLS.games();
+    toast(`Game #${id} deleted`);
+  } catch (err) {
+    toast(err.message, "error");
+  }
+  draw();
+}
+
+async function moreGames(element) {
+  element.disabled = true;
+  try {
+    const { games } = state.adminGamesData;
+    const next = await request(`/admin/api/games?limit=${PAGE}&offset=${games.length}`);
+    const known = new Set(games.map((game) => game.game_id));
+    state.adminGamesData = { ...next, games: [...games, ...next.games.filter((game) => !known.has(game.game_id))] };
+  } catch (err) {
+    toast(err.message, "error");
+  }
+  draw();
+}
+
+const PAGES = { players: playersPage, seasons: seasonsPage, games: gamesPage };
+
+/* ---------------------------------------------------------------- What the buttons do */
+
+function closeOpenPlayer() {
+  delete state.adminResetPasswords[state.adminExpandedPlayerId];
+  state.adminExpandedPlayerId = null;
+  draw();
+}
+
+function closeNewPlayer() {
+  state.adminNewPlayerOpen = false;
+  state.adminNewPlayerPassword = null;
+  problem = "";
+  draw();
+}
+
+const DOES = {
+  "new-player": () => {
+    if (!state.adminNewPlayerOpen) newPlayer = { name: "", competitive: true, admin: false };
+    state.adminNewPlayerOpen = true;
+    state.adminNewPlayerPassword = null;
+    problem = "";
+    draw();
+    const input = $("#newPlayerName");
+    input?.scrollIntoView({ block: "nearest" });
+    input?.focus();
+  },
+  "close-new-player": closeNewPlayer,
+  "close-player": closeOpenPlayer,
+  "all-players": () => {
+    state.adminShowAllPlayers = true;
+    draw();
+  },
+  role: setAdmin,
+  password: makePassword,
+  remove: removePlayer,
+  "new-season": () => {
+    state.adminNewSeasonOpen = true;
+    state.adminRescheduleSeasonId = null;
+    typedDay = "";
+    problem = "";
+    draw();
+  },
+  "close-new-season": () => {
+    state.adminNewSeasonOpen = false;
+    problem = "";
+    draw();
+  },
+  "close-season": () => {
+    state.adminRescheduleSeasonId = null;
+    problem = "";
+    draw();
+  },
+  "delete-game": deleteGame,
+  "more-games": moreGames,
+};
+
+let bound = false;
+
+function bindOnce(content, tools) {
+  if (bound) return;
+  bound = true;
+
+  tools.addEventListener("click", (event) => DOES[event.target.closest("[data-do]")?.dataset.do]?.());
+  tools.addEventListener("input", (event) => {
+    if (event.target.id === "adminFindPlayer") {
+      state.adminPlayerSearch = event.target.value;
+      draw();
+    } else if (event.target.id === "adminFindGame") findGame(event.target.value);
+  });
+
+  content.addEventListener("click", async (event) => {
+    const element = event.target.closest("button, input[type=date]");
+    if (!element) return;
+    const { player, season, game, copy } = element.dataset;
+    if (element.type === "date") {
+      element.showPicker?.();
+    } else if (player) {
+      const same = state.adminExpandedPlayerId === Number(player);
+      delete state.adminResetPasswords[state.adminExpandedPlayerId];
+      state.adminExpandedPlayerId = same ? null : Number(player);
+      draw();
+    } else if (season) {
+      state.adminRescheduleSeasonId = state.adminRescheduleSeasonId === Number(season) ? null : Number(season);
+      state.adminNewSeasonOpen = false;
+      typedDay = "";
+      problem = "";
+      draw();
+    } else if (game) {
+      state.adminExpandedGameId = state.adminExpandedGameId === Number(game) ? null : Number(game);
+      draw();
+    } else if (element.dataset.new) {
+      newPlayer[element.dataset.new] = !newPlayer[element.dataset.new];
+      element.setAttribute("aria-checked", String(newPlayer[element.dataset.new]));
+    } else if (copy) {
+      const said = await navigator.clipboard?.writeText(copy).then(() => "Copied", () => "");
+      if (!said) toast("Copying didn't work. Select the password and copy it.", "error");
+      else $("span", element).textContent = said;
+    } else DOES[element.dataset.do]?.(element);
+  });
+
+  content.addEventListener("input", (event) => {
+    if (event.target.id === "newPlayerName") {
+      newPlayer.name = event.target.value;
+      $("button[type=submit]", event.target.form).disabled = !newPlayer.name.trim();
+    } else if (event.target.name === "day" && event.target.value) {
+      typedDay = event.target.value;
+      const form = event.target.form;
+      $(".ad-date span", form).textContent = formatWeekday(event.target.value, { year: true });
+      $("p", form).textContent = endsText(event.target.value, Number(form.dataset.not) || null);
+    }
+  });
+
+  content.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const { form, not } = event.target.dataset;
+    if (form === "player") addPlayer();
+    else if (form === "new-season") addSeason(event.target.elements.day.value);
+    else if (form === "move-season") moveSeason(Number(not), event.target.elements.day.value);
+  });
 }

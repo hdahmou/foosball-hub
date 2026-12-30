@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-import json
-import string
 from datetime import UTC, datetime
-from pathlib import Path
+
+from app.modules.games.encoder import BASE64_CHARS, ID_ACTION_TYPE_MAP
 
 
-BASE64_CHARS = string.ascii_uppercase + string.ascii_lowercase + string.digits + "-_"
 GAME_METADATA_LENGTH = [
     ("year", 2),
     ("month", 1),
@@ -20,9 +18,6 @@ GAME_METADATA_LENGTH = [
     ("id4", 2),
     ("game_type", 1),
 ]
-ID_ACTION_TYPE_MAP = json.loads(
-    Path(__file__).with_name("id_action_type_map.json").read_text(encoding="utf-8-sig")
-)
 
 
 def base64_value(value: str) -> int:

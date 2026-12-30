@@ -27,8 +27,17 @@ from app.modules.players.errors import (
 from app.modules.players.service import Service as PlayerService
 from app.modules.seasons.errors import NoSeasonError, NotFoundError as SeasonNotFoundError
 from app.modules.seasons.service import Service as SeasonService
-from app.web_ui.analytics import best_balanced_split, build_public_stats
-from app.web_ui.loaders import load_bootstrap, load_private_dashboard
+from app.web_ui.analytics import best_balanced_split
+from app.web_ui.loaders import (
+    load_bootstrap,
+    load_duos_payload,
+    load_game_detail_payload,
+    load_games_page_payload,
+    load_home_payload,
+    load_player_profile_payload,
+    load_private_dashboard,
+    load_ranking_payload,
+)
 from app.web_ui.presenters import (
     account_payload,
     serialize_players_for_setup,
@@ -51,6 +60,13 @@ from app.web_ui.security import (
 
 
 router = APIRouter(prefix="/web", tags=["web-ui"])
+
+MAX_GAME_FILTER_PLAYERS = 4
+
+
+# ---------------------------------------------------------------------------
+# Session, telemetry & account settings
+# ---------------------------------------------------------------------------
 
 
 @router.get("/me")
@@ -182,6 +198,11 @@ def update_my_password(
         handle_db_error(exc)
 
 
+# ---------------------------------------------------------------------------
+# Public / bootstrap pages
+# ---------------------------------------------------------------------------
+
+
 @router.get("/action-types")
 def action_types(
     action_catalog: ActionCatalog = Depends(get_action_catalog),
@@ -191,17 +212,20 @@ def action_types(
 
 @router.get("/home")
 def home_bootstrap(
+    tz: str | None = Query(default=None, max_length=64),
     user: dict[str, Any] | None = Depends(optional_web_user),
     settings: Settings = Depends(get_settings),
     db_pool: ThreadedConnectionPool = Depends(get_db_pool),
+    action_catalog: ActionCatalog = Depends(get_action_catalog),
 ) -> dict[str, Any]:
     try:
-        payload, players, games = load_bootstrap(db_pool, user)
-        return {
-            **payload,
-            "public_stats": build_public_stats(games, player_count=len(players)),
-            "contact_email": settings.contact_email,
-        }
+        return load_home_payload(
+            db_pool,
+            user,
+            contact_email=settings.contact_email,
+            action_catalog=action_catalog,
+            time_zone=tz,
+        )
     except (SeasonNotFoundError, NoSeasonError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     except psycopg2.Error as exc:
@@ -211,8 +235,10 @@ def home_bootstrap(
 @router.get("/record/bootstrap")
 def record_bootstrap(
     user: dict[str, Any] | None = Depends(optional_web_user),
+    settings: Settings = Depends(get_settings),
     db_pool: ThreadedConnectionPool = Depends(get_db_pool),
 ) -> dict[str, Any]:
+    contact_email = getattr(settings, "contact_email", "")
     try:
         if user is None:
             with SeasonService(db_pool) as seasons:
@@ -220,17 +246,24 @@ def record_bootstrap(
                     "me": session_payload(user=None),
                     "seasons": [serialize_season(season) for season in seasons.list_seasons()],
                     "players": [],
+                    "contact_email": contact_email,
                 }
 
         payload, players, games = load_bootstrap(db_pool, user)
         return {
             **payload,
             "players": serialize_players_for_setup(players, games),
+            "contact_email": contact_email,
         }
     except (SeasonNotFoundError, NoSeasonError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     except psycopg2.Error as exc:
         handle_db_error(exc)
+
+
+# ---------------------------------------------------------------------------
+# Private stats (Profile, Ranking, Duos, Games, One game)
+# ---------------------------------------------------------------------------
 
 
 @router.get("/private/dashboard")
@@ -256,18 +289,115 @@ def private_dashboard(
         handle_db_error(exc)
 
 
+@router.get("/private/ranking")
+def private_ranking(
+    request: Request,
+    season_id: int | None = Query(None),
+    user: dict[str, Any] = Depends(require_web_user),
+    db_pool: ThreadedConnectionPool = Depends(get_db_pool),
+) -> dict[str, Any]:
+    try:
+        payload = load_ranking_payload(db_pool, season_id)
+        log_server_event(
+            db_pool=db_pool,
+            request=request,
+            user=user,
+            name="audit.ranking_access",
+            properties={"season_id": season_id or "current"},
+        )
+        return payload
+    except (SeasonNotFoundError, NoSeasonError) as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    except psycopg2.Error as exc:
+        handle_db_error(exc)
+
+
+@router.get("/private/duos")
+def private_duos(
+    request: Request,
+    season_id: int | None = Query(None),
+    user: dict[str, Any] = Depends(require_web_user),
+    db_pool: ThreadedConnectionPool = Depends(get_db_pool),
+    action_catalog: ActionCatalog = Depends(get_action_catalog),
+) -> dict[str, Any]:
+    try:
+        payload = load_duos_payload(
+            db_pool,
+            season_id,
+            user=user,
+            action_catalog=action_catalog,
+        )
+        log_server_event(
+            db_pool=db_pool,
+            request=request,
+            user=user,
+            name="audit.duos_access",
+            properties={"season_id": season_id or "current"},
+        )
+        return payload
+    except (SeasonNotFoundError, NoSeasonError) as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    except psycopg2.Error as exc:
+        handle_db_error(exc)
+
+
+@router.get("/private/games")
+def private_games_list(
+    request: Request,
+    season_id: int | None = Query(None),
+    player_ids: list[int] | None = Query(None),
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    user: dict[str, Any] = Depends(require_web_user),
+    db_pool: ThreadedConnectionPool = Depends(get_db_pool),
+    action_catalog: ActionCatalog = Depends(get_action_catalog),
+) -> dict[str, Any]:
+    unique_player_ids = list(dict.fromkeys(player_ids or []))
+    if len(unique_player_ids) > MAX_GAME_FILTER_PLAYERS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"You can filter by at most {MAX_GAME_FILTER_PLAYERS} players",
+        )
+
+    try:
+        payload = load_games_page_payload(
+            db_pool,
+            season_id,
+            user=user,
+            player_ids=unique_player_ids or None,
+            limit=limit,
+            offset=offset,
+            action_catalog=action_catalog,
+        )
+        log_server_event(
+            db_pool=db_pool,
+            request=request,
+            user=user,
+            name="audit.games_list_access",
+            properties={
+                "season_id": season_id or "current",
+                "filter_count": len(unique_player_ids),
+                "offset": offset,
+            },
+        )
+        return payload
+    except (SeasonNotFoundError, NoSeasonError) as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    except psycopg2.Error as exc:
+        handle_db_error(exc)
+
+
 @router.get("/private/games/{game_id}/detail")
 def private_game_detail(
     game_id: int,
     request: Request,
     user: dict[str, Any] = Depends(require_web_user),
     db_pool: ThreadedConnectionPool = Depends(get_db_pool),
+    action_catalog: ActionCatalog = Depends(get_action_catalog),
 ) -> dict[str, Any]:
     try:
-        with GameService(db_pool) as games:
-            summary = games.get_game_summary(game_id=game_id)
-            timeline = games.get_game_timeline(game_id=game_id)
-        if summary is None or timeline is None:
+        detail = load_game_detail_payload(db_pool, game_id, action_catalog=action_catalog)
+        if detail is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
         log_server_event(
             db_pool=db_pool,
@@ -276,7 +406,7 @@ def private_game_detail(
             name="audit.game_detail_access",
             properties={"game_id": game_id},
         )
-        return {"summary": summary, "timeline": timeline}
+        return detail
     except psycopg2.Error as exc:
         handle_db_error(exc)
 
@@ -286,17 +416,22 @@ def player_profile(
     player_id: int,
     request: Request,
     season_id: int | None = Query(None),
+    limit: int | None = Query(None, ge=1, le=100),
+    offset: int = Query(0, ge=0),
     user: dict[str, Any] = Depends(require_web_user),
     db_pool: ThreadedConnectionPool = Depends(get_db_pool),
+    action_catalog: ActionCatalog = Depends(get_action_catalog),
 ) -> dict[str, Any]:
     try:
-        with PlayerService(db_pool) as players:
-            profile = players.get_player_profile(player_id, season_id=season_id)
-        if player_id != int(user["id"]) and not profile.get("player", {}).get("is_competitive"):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Only competitive profiles and your own profile are available",
-            )
+        profile = load_player_profile_payload(
+            db_pool,
+            player_id,
+            user=user,
+            season_id=season_id,
+            action_catalog=action_catalog,
+            limit=limit,
+            offset=offset,
+        )
         log_server_event(
             db_pool=db_pool,
             request=request,
@@ -309,12 +444,19 @@ def player_profile(
             },
         )
         return profile
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
     except PlayerNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     except (SeasonNotFoundError, NoSeasonError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     except psycopg2.Error as exc:
         handle_db_error(exc)
+
+
+# ---------------------------------------------------------------------------
+# Game recording & team balancing
+# ---------------------------------------------------------------------------
 
 
 @router.post("/balance", dependencies=[Depends(require_web_user)])

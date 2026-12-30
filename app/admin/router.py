@@ -4,7 +4,7 @@ from datetime import date
 from typing import Any
 
 import psycopg2
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from psycopg2.extensions import connection
 from psycopg2.pool import ThreadedConnectionPool
 from pydantic import BaseModel, Field
@@ -26,9 +26,10 @@ from app.modules.seasons.errors import (
     ValidationError as SeasonValidationError,
 )
 from app.modules.seasons.service import Service as SeasonService
-from app.web_ui.loaders import load_seasons_and_players
-from app.web_ui.presenters import serialize_player, serialize_season, session_payload
+from app.web_ui.loaders import load_admin_bootstrap
+from app.web_ui.presenters import serialize_season, session_payload
 from app.web_ui.security import clear_session_cookie, require_admin_user
+from app.web_ui.stats_views import serialize_game_row
 
 
 router = APIRouter(prefix="/admin/api", tags=["admin"])
@@ -36,7 +37,7 @@ router = APIRouter(prefix="/admin/api", tags=["admin"])
 
 class AdminPlayerCreateRequest(BaseModel):
     username: str = Field(min_length=1, max_length=255)
-    password: str = Field(min_length=6, max_length=128)
+    password: str | None = Field(default=None, min_length=6, max_length=128)
     is_competitive: bool = False
     is_admin: bool = False
 
@@ -50,11 +51,12 @@ class AdminSeasonStartRequest(BaseModel):
 
 
 def _admin_bootstrap_payload(*, conn: connection, user: dict[str, Any]) -> dict[str, Any]:
-    payload, players = load_seasons_and_players(conn, user)
-    return {
-        **payload,
-        "players": [serialize_player(player) for player in players],
-    }
+    return load_admin_bootstrap(conn, user)
+
+
+# ---------------------------------------------------------------------------
+# Bootstrap
+# ---------------------------------------------------------------------------
 
 
 @router.get("/bootstrap")
@@ -69,6 +71,11 @@ def admin_bootstrap(
         handle_db_error(exc)
 
 
+# ---------------------------------------------------------------------------
+# Players
+# ---------------------------------------------------------------------------
+
+
 @router.post("/players", status_code=status.HTTP_201_CREATED)
 def create_player(
     data: AdminPlayerCreateRequest,
@@ -77,7 +84,7 @@ def create_player(
 ) -> dict[str, Any]:
     try:
         with db_connection(db_pool) as conn, PlayerService(conn=conn) as player_service:
-            player_id = player_service.register_player(
+            created = player_service.create_player(
                 username=data.username,
                 is_competitive=data.is_competitive,
                 password=data.password,
@@ -85,7 +92,8 @@ def create_player(
             )
             return {
                 "message": "Player created",
-                "player_id": player_id,
+                "player_id": created["player_id"],
+                "password": created["password"],
                 "bootstrap": _admin_bootstrap_payload(conn=conn, user=user),
             }
     except DuplicateUsernameError as exc:
@@ -134,6 +142,7 @@ def reset_player_password(
             return {
                 "message": f"Password reset for {reset['username']}",
                 "username": reset["username"],
+                "password": reset["password"],
                 "qr_code_content": reset["qr_code_content"],
                 "bootstrap": _admin_bootstrap_payload(conn=conn, user=user),
             }
@@ -179,6 +188,11 @@ def delete_player(
         handle_db_error(exc)
 
 
+# ---------------------------------------------------------------------------
+# Seasons
+# ---------------------------------------------------------------------------
+
+
 @router.post("/seasons", status_code=status.HTTP_201_CREATED)
 def create_season(
     data: AdminSeasonStartRequest,
@@ -218,6 +232,46 @@ def reschedule_season(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except SeasonValidationError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except psycopg2.Error as exc:
+        handle_db_error(exc)
+
+
+# ---------------------------------------------------------------------------
+# Games
+# ---------------------------------------------------------------------------
+
+
+@router.get("/games")
+def list_admin_games(
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    _: dict[str, Any] = Depends(require_admin_user),
+    db_pool: ThreadedConnectionPool = Depends(get_db_pool),
+) -> dict[str, Any]:
+    try:
+        with GameService(db_pool) as game_service:
+            page = game_service.list_admin_games(limit=limit, offset=offset)
+        return {
+            "games": [serialize_game_row(game) for game in page["games"]],
+            "total_count": page["total_count"],
+            "has_more": page["has_more"],
+        }
+    except psycopg2.Error as exc:
+        handle_db_error(exc)
+
+
+@router.get("/games/{game_id}")
+def get_admin_game(
+    game_id: int,
+    _: dict[str, Any] = Depends(require_admin_user),
+    db_pool: ThreadedConnectionPool = Depends(get_db_pool),
+) -> dict[str, Any]:
+    try:
+        with GameService(db_pool) as game_service:
+            game = game_service.get_admin_game(game_id)
+        if game is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
+        return {"game": serialize_game_row(game)}
     except psycopg2.Error as exc:
         handle_db_error(exc)
 

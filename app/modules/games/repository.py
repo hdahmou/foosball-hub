@@ -7,6 +7,19 @@ from app.modules.seasons.repository import SeasonalEloRepositoryMixin
 
 
 class Repository(SeasonalEloRepositoryMixin):
+    def get_active_player_ids(self, player_ids: list[int]) -> set[int]:
+        if not player_ids:
+            return set()
+        cursor = self.cursor()
+        try:
+            cursor.execute(
+                "SELECT id FROM player WHERE id = ANY(%s) AND is_active = true",
+                (list(player_ids),),
+            )
+            return {int(row[0]) for row in cursor.fetchall()}
+        finally:
+            cursor.close()
+
     def insert_user_message(self, message: str) -> int:
         cursor = self.cursor()
         try:
@@ -185,6 +198,7 @@ class Repository(SeasonalEloRepositoryMixin):
                 """
                 SELECT
                     g.id,
+                    g.fk_season AS season_id,
                     g.start_time,
                     gt.name AS game_type,
                     g.red_final_score,
@@ -354,67 +368,174 @@ class Repository(SeasonalEloRepositoryMixin):
         finally:
             cursor.close()
 
-    def list_player_action_frequency_rows(self, player_game_id: int) -> list[dict[str, Any]]:
-        cursor = self.dict_cursor()
-        try:
+    def list_scoring_actions_by_game_ids(
+        self,
+        game_ids: list[int],
+    ) -> list[dict[str, Any]]:
+        if not game_ids:
+            return []
+
+        with self.dict_cursor() as cursor:
             cursor.execute(
                 """
                 SELECT
+                    pg.fk_game AS game_id,
+                    a.id AS action_id,
+                    a.offset_time,
                     at.name AS action_type,
-                    a.position,
-                    COUNT(*) AS count
+                    pg.side,
+                    pg.fk_player AS player_id,
+                    a.position
                 FROM action a
+                JOIN player_game pg ON a.fk_player_game = pg.id
                 JOIN action_type at ON a.fk_action_type = at.id
-                WHERE a.fk_player_game = %s
+                WHERE pg.fk_game = ANY(%s)
                 AND at.name != 'swap_players'
-                GROUP BY at.name, a.position
+                ORDER BY pg.fk_game ASC, a.offset_time ASC, a.id ASC
                 """,
-                (player_game_id,),
+                (game_ids,),
             )
             return cursor.fetchall()
-        finally:
-            cursor.close()
+
+    def list_elo_transitions_for_games(
+        self,
+        season_id: int,
+        game_ids: list[int],
+    ) -> list[dict[str, Any]]:
+        """Return post-game and preceding-game ELO scores for each participant."""
+        if not game_ids:
+            return []
+
+        with self.dict_cursor() as cursor:
+            cursor.execute(
+                """
+                WITH season_pg AS (
+                    SELECT
+                        pg.fk_game AS game_id,
+                        pg.fk_player AS player_id,
+                        pg.elo_score,
+                        LAG(pg.elo_score) OVER (
+                            PARTITION BY pg.fk_player
+                            ORDER BY g.start_time ASC, g.id ASC
+                        ) AS prev_elo_score
+                    FROM player_game pg
+                    JOIN game g ON pg.fk_game = g.id
+                    WHERE g.fk_season = %s
+                )
+                SELECT game_id, player_id, elo_score, prev_elo_score
+                FROM season_pg
+                WHERE game_id = ANY(%s)
+                """,
+                (season_id, game_ids),
+            )
+            return cursor.fetchall()
 
     def list_game_ids(
         self,
         player_id: int | None = None,
+        player_ids: list[int] | None = None,
         season_id: int | None = None,
         page: int | None = None,
         page_size: int | None = None,
+        limit: int | None = None,
+        offset: int | None = None,
     ) -> list[int]:
-        cursor = self.dict_cursor()
-        try:
-            query_parts = [
-                "SELECT g.id",
-                "FROM game g",
-            ]
-            params: list[Any] = []
-            conditions: list[str] = []
+        conditions, params = self._game_filter_clauses(
+            player_id=player_id,
+            player_ids=player_ids,
+            season_id=season_id,
+        )
+        query_parts = ["SELECT g.id", "FROM game g"]
+        if conditions:
+            query_parts.append(f"WHERE {' AND '.join(conditions)}")
+        query_parts.append("ORDER BY g.start_time DESC, g.id DESC")
 
-            if player_id is not None:
-                query_parts.append("JOIN player_game pg ON g.id = pg.fk_game")
-                conditions.append("pg.fk_player = %s")
-                params.append(player_id)
+        if limit is not None:
+            query_parts.append("LIMIT %s OFFSET %s")
+            params.extend([limit, max(0, offset or 0)])
+        elif page_size is not None:
+            page_value = page if page is not None else 1
+            query_parts.append("LIMIT %s OFFSET %s")
+            params.extend([page_size, (page_value - 1) * page_size])
 
-            if season_id is not None:
-                conditions.append("g.fk_season = %s")
-                params.append(season_id)
-
-            if conditions:
-                query_parts.append(f"WHERE {' AND '.join(conditions)}")
-
-            query_parts.append("ORDER BY g.start_time DESC")
-
-            if page_size is not None:
-                page_value = page if page is not None else 1
-                offset = (page_value - 1) * page_size
-                query_parts.append("LIMIT %s OFFSET %s")
-                params.extend([page_size, offset])
-
+        with self.dict_cursor() as cursor:
             cursor.execute("\n".join(query_parts), tuple(params))
             return [row["id"] for row in cursor.fetchall()]
-        finally:
-            cursor.close()
+
+    def count_games(
+        self,
+        *,
+        player_id: int | None = None,
+        player_ids: list[int] | None = None,
+        season_id: int | None = None,
+    ) -> int:
+        conditions, params = self._game_filter_clauses(
+            player_id=player_id,
+            player_ids=player_ids,
+            season_id=season_id,
+        )
+        query_parts = ["SELECT COUNT(*) AS total", "FROM game g"]
+        if conditions:
+            query_parts.append(f"WHERE {' AND '.join(conditions)}")
+
+        with self.dict_cursor() as cursor:
+            cursor.execute("\n".join(query_parts), tuple(params))
+            row = cursor.fetchone()
+            return int(row["total"]) if row else 0
+
+    def list_players_in_filtered_games(
+        self,
+        *,
+        season_id: int,
+        player_ids: list[int] | None = None,
+    ) -> list[dict[str, Any]]:
+        """List active players who appear in at least one game matching the filter."""
+        conditions, params = self._game_filter_clauses(
+            player_ids=player_ids,
+            season_id=season_id,
+        )
+        conditions.append("p.is_active = true")
+        query = (
+            "SELECT DISTINCT p.id AS player_id, p.username "
+            "FROM game g "
+            "JOIN player_game pg_member ON pg_member.fk_game = g.id "
+            "JOIN player p ON p.id = pg_member.fk_player "
+            f"WHERE {' AND '.join(conditions)} "
+            "ORDER BY p.username ASC, p.id ASC"
+        )
+        with self.dict_cursor() as cursor:
+            cursor.execute(query, tuple(params))
+            return cursor.fetchall()
+
+    @staticmethod
+    def _game_filter_clauses(
+        *,
+        player_id: int | None = None,
+        player_ids: list[int] | None = None,
+        season_id: int | None = None,
+    ) -> tuple[list[str], list[Any]]:
+        conditions: list[str] = []
+        params: list[Any] = []
+
+        required_players: list[int] = []
+        if player_id is not None:
+            required_players.append(int(player_id))
+        for pid in player_ids or []:
+            pid_int = int(pid)
+            if pid_int not in required_players:
+                required_players.append(pid_int)
+
+        for pid in required_players:
+            conditions.append(
+                "EXISTS (SELECT 1 FROM player_game pg WHERE pg.fk_game = g.id AND pg.fk_player = %s)"
+            )
+            params.append(pid)
+
+        if season_id is not None:
+            conditions.append("g.fk_season = %s")
+            params.append(season_id)
+
+        return conditions, params
 
     def list_game_registrants(self, game_ids: list[int]) -> dict[int, dict[str, Any] | None]:
         if not game_ids:

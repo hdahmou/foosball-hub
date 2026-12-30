@@ -92,10 +92,12 @@ def redoc_ui(_: None = Depends(docs_admin_required)):
 
 @app.get("/", include_in_schema=False)
 @app.get("/record", include_in_schema=False)
+@app.get("/games", include_in_schema=False)
 @app.get("/stats", include_in_schema=False)
 @app.get("/stats/{path:path}", include_in_schema=False)
 @app.get("/settings", include_in_schema=False)
 @app.get("/admin", include_in_schema=False)
+@app.get("/admin/{path:path}", include_in_schema=False)
 @app.get("/terms", include_in_schema=False)
 @app.get("/elo", include_in_schema=False)
 def web_app():

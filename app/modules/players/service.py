@@ -7,6 +7,7 @@ from typing import Any
 from psycopg2.extensions import connection
 from psycopg2.pool import ThreadedConnectionPool
 
+from app.core.redaction import display_username as _display_username
 from app.db.service import BaseService
 from app.modules.games.elo import DEFAULT_ELO, get_starting_elos, resolve_elos
 from app.modules.games.role_metrics import build_single_player_role_usage, combine_role_usages
@@ -28,16 +29,13 @@ from app.modules.players.repository import Repository
 from app.modules.seasons.repository import get_selected_season
 
 
-REDACTED_PLAYER_NAME = "REDACTED"
 COMPETITIVE_COOLDOWN = timedelta(days=7)
+# Games with (or against) the same player before they can be "best partner", "toughest opponent"…
+MIN_RELATION_GAMES = 5
 
 
 def _competitive_available_at(switched_at: datetime) -> datetime:
     return switched_at.astimezone(UTC) + COMPETITIVE_COOLDOWN
-
-
-def _display_username(row: dict[str, Any], username_key: str, active_key: str) -> str:
-    return str(row.get(username_key) or "") if bool(row.get(active_key, True)) else REDACTED_PLAYER_NAME
 
 
 class Service(BaseService[Repository]):
@@ -52,8 +50,17 @@ class Service(BaseService[Repository]):
     def get_players(self) -> list[dict[str, Any]]:
         return self.repository.get_players()
 
+    def get_players_with_activity(self, current_season_id: int | None = None) -> list[dict[str, Any]]:
+        return self.repository.list_players_with_activity(current_season_id)
+
     def get_players_elo(self, season_id: int | None = None) -> list[dict[str, Any]]:
         return self.repository.get_players_elo(get_selected_season(self.repository, season_id)["id"])
+
+    def get_starting_elos(self, player_ids: list[int], season_id: int | None = None) -> dict[int, float]:
+        if not player_ids:
+            return {}
+        resolved_season_id = get_selected_season(self.repository, season_id)["id"]
+        return get_starting_elos(self.repository, resolved_season_id, player_ids)
 
     def get_current_elos(self, player_ids: list[int], season_id: int | None = None) -> dict[int, float]:
         resolved_season_id = get_selected_season(self.repository, season_id)["id"]
@@ -62,19 +69,23 @@ class Service(BaseService[Repository]):
     def get_player_current_elo(self, player_id: int, season_id: int | None = None) -> float:
         return self.get_current_elos([player_id], season_id)[player_id]
 
-    def _profile_rank_and_start(self, player_id: int, season_id: int) -> tuple[int, float]:
-        # Profile ranks include all active competitors. Keep the repository's
-        # username order as the tiebreaker for equal ratings.
-        competitors = [p["id"] for p in self.repository.get_players() if p["is_competitive"]]
-        if player_id not in competitors:
-            raise NotFoundError("User not found")
-        latest = self.repository.get_latest_elos(season_id, competitors)
-        # The chart always needs this player's start, even after their first game.
-        needs_start = [pid for pid in competitors if pid == player_id or pid not in latest]
-        starts = get_starting_elos(self.repository, season_id, needs_start)
-        ratings = starts | latest
-        competitors.sort(key=ratings.__getitem__, reverse=True)
-        return competitors.index(player_id) + 1, starts[player_id]
+    def get_player_rank_summary(
+        self,
+        player_id: int,
+        season_id: int | None = None,
+    ) -> dict[str, int | None]:
+        resolved_season_id = get_selected_season(self.repository, season_id)["id"]
+        ranked = self.repository.get_players_elo(resolved_season_id)
+        ranked_ids = [int(row["player_id"]) for row in ranked]
+        rank = ranked_ids.index(player_id) + 1 if player_id in ranked_ids else None
+        return {"rank": rank, "ranked_player_count": len(ranked_ids)}
+
+    def _profile_rank_and_start(self, player_id: int, season_id: int) -> tuple[int | None, int, float]:
+        ranked = self.repository.get_players_elo(season_id)
+        ranked_ids = [int(row["player_id"]) for row in ranked]
+        rank = ranked_ids.index(player_id) + 1 if player_id in ranked_ids else None
+        starting_elo = get_starting_elos(self.repository, season_id, [player_id])[player_id]
+        return rank, len(ranked_ids), starting_elo
 
     def get_player_profile(
         self,
@@ -86,28 +97,38 @@ class Service(BaseService[Repository]):
             raise NotFoundError("User not found")
 
         resolved_season_id = get_selected_season(self.repository, season_id)["id"]
-        rank = None
+        rank: int | None = None
+        ranked_player_count = 0
         starting_elo = DEFAULT_ELO
         if player_meta["is_competitive"]:
-            rank, starting_elo = self._profile_rank_and_start(player_id, resolved_season_id)
+            rank, ranked_player_count, starting_elo = self._profile_rank_and_start(
+                player_id,
+                resolved_season_id,
+            )
 
         profile_rows = self.repository.list_player_profile_rows(player_id, resolved_season_id)
         swap_rows = self.repository.list_player_profile_swap_rows(player_id, resolved_season_id)
-        return self._build_player_profile(
+        goal_counts = self.repository.list_player_goal_counts(player_id, resolved_season_id)
+        profile = self._build_player_profile(
             player_meta=player_meta,
             rank=rank,
+            ranked_player_count=ranked_player_count,
             starting_elo=starting_elo,
             profile_rows=profile_rows,
             swap_rows=swap_rows,
+            goal_counts=goal_counts,
         )
+        profile["season_id"] = resolved_season_id
+        return profile
 
-    def register_player(
+    def create_player(
         self,
+        *,
         username: str,
         is_competitive: bool,
-        password: str,
         is_admin: bool = False,
-    ) -> int:
+        password: str | None = None,
+    ) -> dict[str, Any]:
         cleaned_username = username.strip()
         if not cleaned_username:
             raise ValidationError("Username cannot be empty")
@@ -115,20 +136,36 @@ class Service(BaseService[Repository]):
         if self.repository.get_player_id_by_username(cleaned_username) is not None:
             raise DuplicateUsernameError("Username already exists")
 
-        self._validate_new_password(password)
+        effective_password = password if password is not None else generate_reset_password()
+        self._validate_new_password(effective_password)
 
         try:
             player_id = self.repository.create_player(
                 username=cleaned_username,
                 is_competitive=is_competitive,
-                password_hash=hash_password(password),
+                password_hash=hash_password(effective_password),
                 is_admin=is_admin,
             )
             self.repository.commit()
-            return player_id
+            return {"player_id": player_id, "password": effective_password}
         except Exception as exc:
             self.repository.rollback()
             raise exc
+
+    def register_player(
+        self,
+        username: str,
+        is_competitive: bool,
+        password: str | None = None,
+        is_admin: bool = False,
+    ) -> int:
+        created = self.create_player(
+            username=username,
+            is_competitive=is_competitive,
+            password=password,
+            is_admin=is_admin,
+        )
+        return int(created["player_id"])
 
     def login(self, username: str, password: str) -> dict[str, Any]:
         credentials = self.repository.get_player_credentials(username)
@@ -185,6 +222,7 @@ class Service(BaseService[Repository]):
             self.repository.commit()
             return {
                 "username": username,
+                "password": new_password,
                 "qr_code_content": new_password,
             }
         except Exception as exc:
@@ -270,9 +308,12 @@ class Service(BaseService[Repository]):
         profile_rows: list[dict[str, Any]],
         swap_rows: list[dict[str, Any]] | None = None,
         starting_elo: float = DEFAULT_ELO,
+        ranked_player_count: int = 0,
+        goal_counts: dict[int, int] | None = None,
     ) -> dict[str, Any]:
         games_by_id: dict[int, dict[str, Any]] = {}
         swap_rows_by_game_id: dict[int, list[dict[str, Any]]] = {}
+        goals_by_game = goal_counts or {}
 
         for row in swap_rows or []:
             swap_rows_by_game_id.setdefault(row["game_id"], []).append(row)
@@ -318,7 +359,9 @@ class Service(BaseService[Repository]):
                 "username": _display_username(row, "opponent_username", "opponent_is_active"),
             }
 
+        is_competitive = bool(player_meta["is_competitive"])
         elo_history = [starting_elo]
+        elo_series: list[dict[str, Any]] = []
         wins = 0
         losses = 0
         role_usage_values: list[dict[str, Any]] = []
@@ -328,13 +371,38 @@ class Service(BaseService[Repository]):
             "attack": {"games": 0, "wins": 0, "losses": 0},
             "defense": {"games": 0, "wins": 0, "losses": 0},
         }
+        daily_counts: dict[str, int] = {}
         serialized_games: list[dict[str, Any]] = []
         current_win_streak = 0
         longest_win_streak = 0
+        total_goals = 0
+        max_goals_in_game = 0
+        prev_elo = float(starting_elo)
 
         for game in games_by_id.values():
-            elo_history.append(game["elo_score"])
+            elo_after = game["elo_score"]
+            elo_delta = round(elo_after - prev_elo, 2) if is_competitive else None
+            prev_elo = elo_after
+            elo_history.append(elo_after)
+            if is_competitive:
+                elo_series.append(
+                    {
+                        "date": game["date"],
+                        "game_id": game["game_id"],
+                        "elo_after": elo_after,
+                        "elo_delta": elo_delta,
+                    }
+                )
+
             role_usage_values.append(game["role_usage"])
+
+            game_day = _iso_day(game["date"])
+            if game_day is not None:
+                daily_counts[game_day] = daily_counts.get(game_day, 0) + 1
+
+            goals_scored = int(goals_by_game.get(game["game_id"], 0))
+            total_goals += goals_scored
+            max_goals_in_game = max(max_goals_in_game, goals_scored)
 
             is_win = game["player_score"] > game["opponent_score"]
             wins += int(is_win)
@@ -365,23 +433,33 @@ class Service(BaseService[Repository]):
                     "player_score": game["player_score"],
                     "opponent_score": game["opponent_score"],
                     "result": "win" if is_win else "loss",
-                    "elo_after": game["elo_score"] if player_meta["is_competitive"] else None,
+                    "elo_after": elo_after if is_competitive else None,
+                    "elo_delta": elo_delta,
+                    "goals_scored": goals_scored,
                     "teammate": game["teammate"],
                     "opponents": list(game["opponents"].values()),
                 }
             )
 
-        if player_meta["is_competitive"]:
+        if is_competitive:
             ranking = {
                 "rank": rank,
+                "ranked_player_count": ranked_player_count,
                 "elo": elo_history[-1],
+                "starting_elo": float(starting_elo),
+                "peak_elo": max(elo_history),
                 "elo_history": elo_history,
+                "elo_series": elo_series,
             }
         else:
             ranking = {
                 "rank": None,
+                "ranked_player_count": 0,
                 "elo": None,
+                "starting_elo": None,
+                "peak_elo": None,
                 "elo_history": [],
+                "elo_series": [],
             }
 
         role_usage = combine_role_usages(role_usage_values)
@@ -408,12 +486,16 @@ class Service(BaseService[Repository]):
             best_role = {"role": None, "games": 0, "wins": 0, "losses": 0, "win_rate": None}
 
         serialized_games.sort(key=lambda game: (game["date"], game["game_id"]), reverse=True)
+        daily_activity = [
+            {"date": day, "games": count}
+            for day, count in sorted(daily_counts.items())
+        ]
 
         return {
             "player": {
                 "id": player_meta["id"],
                 "username": player_meta["username"],
-                "is_competitive": player_meta["is_competitive"],
+                "is_competitive": is_competitive,
                 "is_admin": bool(player_meta.get("is_admin")),
             },
             "ranking": ranking,
@@ -421,6 +503,11 @@ class Service(BaseService[Repository]):
                 "wins": wins,
                 "losses": losses,
             },
+            "goals": {
+                "total": total_goals,
+                "max_in_game": max_goals_in_game,
+            },
+            "daily_activity": daily_activity,
             "partners": cls._build_relation_block(partner_stats),
             "opponents": cls._build_relation_block(opponent_stats),
             "metrics": {
@@ -461,10 +548,26 @@ class Service(BaseService[Repository]):
         cls,
         relation_stats: dict[int, dict[str, Any]],
     ) -> dict[str, Any]:
+        eligible = {
+            pid: stat
+            for pid, stat in relation_stats.items()
+            if stat["match_count"] >= MIN_RELATION_GAMES
+        }
+        all_sorted = sorted(
+            relation_stats.values(),
+            key=lambda stat: (
+                -stat["match_count"],
+                -stat["wins"],
+                stat["player"]["username"],
+                stat["player"]["id"],
+            ),
+        )
         return {
+            "min_games_required": MIN_RELATION_GAMES,
             "most_played": cls._select_relation_stat(relation_stats, mode="most_played"),
-            "best": cls._select_relation_stat(relation_stats, mode="best"),
-            "worst": cls._select_relation_stat(relation_stats, mode="worst"),
+            "best": cls._select_relation_stat(eligible, mode="best"),
+            "worst": cls._select_relation_stat(eligible, mode="worst"),
+            "all": [cls._serialize_relation_stat(stat) for stat in all_sorted],
         }
 
     @classmethod
@@ -512,10 +615,14 @@ class Service(BaseService[Repository]):
 
     @staticmethod
     def _serialize_relation_stat(stat: dict[str, Any]) -> dict[str, Any]:
+        match_count = stat["match_count"]
+        wins = stat["wins"]
         return {
             "player": stat["player"],
-            "match_count": stat["match_count"],
-            "win_rate": stat["wins"] / stat["match_count"],
+            "match_count": match_count,
+            "wins": wins,
+            "losses": match_count - wins,
+            "win_rate": wins / match_count,
         }
 
     @staticmethod
@@ -523,5 +630,15 @@ class Service(BaseService[Repository]):
         return {
             "player": None,
             "match_count": 0,
+            "wins": 0,
+            "losses": 0,
             "win_rate": None,
         }
+
+
+def _iso_day(value: Any) -> str | None:
+    if isinstance(value, datetime):
+        return value.astimezone(UTC).date().isoformat() if value.tzinfo else value.date().isoformat()
+    if isinstance(value, str) and len(value) >= 10:
+        return value[:10]
+    return None

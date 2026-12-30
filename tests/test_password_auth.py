@@ -69,7 +69,7 @@ class PasswordAuthTests(unittest.TestCase):
     def test_generate_reset_password_fits_bcrypt_limit(self):
         generated = generate_reset_password()
 
-        self.assertGreaterEqual(len(generated), 20)
+        self.assertEqual(len(generated), 12)
         self.assertLessEqual(len(generated.encode("utf-8")), BCRYPT_MAX_PASSWORD_BYTES)
 
 

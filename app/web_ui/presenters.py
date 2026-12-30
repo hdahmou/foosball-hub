@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from itertools import chain
 from typing import Any
 
@@ -40,10 +40,10 @@ def safe_datetime(value: Any) -> datetime:
     elif isinstance(value, str):
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     else:
-        parsed = datetime.now(timezone.utc)
+        parsed = datetime.now(UTC)
 
     if parsed.tzinfo is not None:
-        parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+        parsed = parsed.astimezone(UTC).replace(tzinfo=None)
     return parsed
 
 
@@ -73,6 +73,23 @@ def serialize_player(player: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def serialize_admin_player(player: dict[str, Any]) -> dict[str, Any]:
+    last_game_at = player.get("last_game_at")
+    played_current = bool(player.get("played_current_season"))
+    if played_current:
+        activity_group = "current_season"
+    elif last_game_at is not None:
+        activity_group = "past_seasons"
+    else:
+        activity_group = "never_played"
+
+    return {
+        **serialize_player(player),
+        "last_game_at": safe_datetime(last_game_at).isoformat() if last_game_at is not None else None,
+        "activity_group": activity_group,
+    }
+
+
 def serialize_season(season: dict[str, Any]) -> dict[str, Any]:
     today = utc_today()
     if season["start_date"] > today:
@@ -86,6 +103,14 @@ def serialize_season(season: dict[str, Any]) -> dict[str, Any]:
         "start_date": safe_date(season.get("start_date")),
         "end_date": safe_date(season.get("end_date")),
         "status": status,
+    }
+
+
+def serialize_admin_season(season: dict[str, Any]) -> dict[str, Any]:
+    return {
+        **serialize_season(season),
+        "games_count": as_int(season.get("games_count")),
+        "players_count": as_int(season.get("players_count")),
     }
 
 
@@ -110,7 +135,7 @@ def user_payload(user: dict[str, Any] | None, *, current_elo: float | None = Non
     if user is None:
         return None
     is_competitive = bool(user.get("is_competitive"))
-    payload = {
+    payload: dict[str, Any] = {
         "id": int(user["id"]),
         "username": str(user["username"]),
         "is_competitive": is_competitive,
@@ -145,6 +170,42 @@ def current_elo_for_user(
             return None
 
 
+def rank_summary_for_user(
+    db_pool: ThreadedConnectionPool | None,
+    user: dict[str, Any] | None,
+    season_id: int | None = None,
+    *,
+    conn: connection | None = None,
+) -> dict[str, int | None]:
+    if user is None or not user.get("is_competitive"):
+        return {"rank": None, "ranked_player_count": 0}
+
+    with PlayerService(db_pool, conn=conn) as players:
+        try:
+            return players.get_player_rank_summary(int(user["id"]), season_id=season_id)
+        except NoSeasonError:
+            return {"rank": None, "ranked_player_count": 0}
+        except Exception:
+            logger.exception("Failed to load rank summary for user %s", user.get("id"))
+            try:
+                players.repository.rollback()
+            except Exception:
+                logger.exception("Failed to roll back rank lookup")
+            return {"rank": None, "ranked_player_count": 0}
+
+
+def competitive_by_name(
+    user: dict[str, Any] | None,
+    db_pool: ThreadedConnectionPool | None = None,
+    conn: connection | None = None,
+) -> dict[str, bool]:
+    """Who is competitive and who isn't. Only competitive players get to see it."""
+    if user is None or not user.get("is_competitive"):
+        return {}
+    with PlayerService(db_pool, conn=conn) as players:
+        return {player["username"]: bool(player["is_competitive"]) for player in players.get_players()}
+
+
 def session_payload(
     *,
     user: dict[str, Any] | None,
@@ -157,6 +218,7 @@ def session_payload(
         "authenticated": user is not None,
         "user": user_payload(user, current_elo=elo),
         "league_min_elo": LEAGUE_MIN_ELO,
+        "competitive": competitive_by_name(user, db_pool, conn),
     }
 
 
@@ -166,7 +228,10 @@ def account_payload(
     competitive_available_at: datetime | None,
 ) -> dict[str, Any]:
     payload = session_payload(conn=conn, user=user)
+    rank_summary = rank_summary_for_user(None, user, conn=conn)
     payload["user"].update(
+        rank=rank_summary["rank"],
+        ranked_player_count=rank_summary["ranked_player_count"],
         competitive_available_at=competitive_available_at,
         competitive_cooldown_days=COMPETITIVE_COOLDOWN.days,
     )

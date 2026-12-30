@@ -18,13 +18,13 @@ class WebEloPageTests(unittest.TestCase):
 
         self.assertIn('@app.get("/elo", include_in_schema=False)', main_py)
         self.assertIn('<section id="eloPage" class="page-view hidden">', index_html)
-        self.assertIn('<a href="/elo" data-route="/elo">How ELO works</a>', index_html)
+        self.assertIn('href="/elo" data-route="/elo">How Elo works</a>', index_html)
         self.assertIn('https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js', index_html)
         self.assertIn('if (route === "/elo")', router_js)
         self.assertIn('const page = $("#eloPage");', router_js)
         self.assertIn('page?.classList.remove("hidden");', router_js)
         self.assertIn('typesetMath(page);', router_js)
-        self.assertIn('finalizeRoute("How ELO works")', router_js)
+        self.assertIn('finalizeRoute("How Elo works")', router_js)
         self.assertIn('<link rel="stylesheet" href="/assets/styles.css" />', index_html)
         self.assertIn('<script src="/assets/app.js" type="module"></script>', index_html)
         self.assertIn('import { init } from "./js/main.js";', app_js)
@@ -43,116 +43,78 @@ class WebEloPageTests(unittest.TestCase):
             "From Season 3 onward",
             "Silver and Gold at <code>1195</code>",
             "P(\\text{win}) = \\frac{1}{1 + 10^{-\\Delta / 400}}",
-            "\\text{change} = 20 \\times (\\text{result} - P(\\text{win}))",
+            "\\text{change} = 20 \\times (\\text{result} - P(\\text{win})) \\times \\text{margin multiplier} + \\text{beginner bonus}",
             "score gap is capped at <code>13</code>",
-            "players below <code>1050</code>",
+            "players below <code>1050</code> cannot lose Elo",
             "<code>+10</code> up to <code>1050</code>",
-            "<code>+5</code> above",
+            "<code>+5</code> above <code>1050</code>",
             "<code>+3</code> above <code>1100</code>",
-            "<code>+0</code> above",
+            "<code>+0</code> above <code>1200</code>",
             "recalculate rankings in chronological order",
         ):
             self.assertIn(text, compact_html)
 
-
-class WebRecordPageTests(unittest.TestCase):
-    def test_cancel_game_requires_confirmation_modal(self):
+    def test_terms_of_use_keep_all_their_sections(self):
         index_html = (ROOT / "app" / "web" / "index.html").read_text()
-        main_js = (ROOT / "app" / "web" / "assets" / "js" / "main.js").read_text()
+        terms = index_html[index_html.index('id="termsPage"'):]
+
+        self.assertEqual(
+            re.findall(r"<h2>(.*?)</h2>", terms)[:10],
+            [
+                "1. Service Overview",
+                "2. Acceptance and Eligibility",
+                "3. User Responsibilities",
+                "4. Administration and Moderation",
+                "5. Availability, Accuracy, and Liability",
+                "6. Intellectual Property",
+                "7. Personal Data",
+                "8. Changes to the Service or Terms",
+                "9. Governing Law",
+                "10. Contact",
+            ],
+        )
+
+
+class WebRedesignedUiTests(unittest.TestCase):
+    def test_record_quit_asks_before_dropping_the_game(self):
+        index_html = (ROOT / "app" / "web" / "index.html").read_text()
         record_js = (ROOT / "app" / "web" / "assets" / "js" / "record.js").read_text()
         styles_css = (ROOT / "app" / "web" / "assets" / "styles.css").read_text()
 
-        self.assertIn('id="cancelGameModal"', index_html)
-        self.assertIn('aria-describedby="cancelGameSummary"', index_html)
-        self.assertIn('id="keepRecordingButton"', index_html)
-        self.assertIn('id="confirmCancelGameButton"', index_html)
-        self.assertIn('$("#cancelGameButton")?.addEventListener("click", openCancelGameConfirmation);', main_js)
-        self.assertIn('if (confirmCancelGame()) exitRecorderFullscreen();', main_js)
-        self.assertIn('export function openCancelGameConfirmation()', record_js)
-        self.assertIn('export function confirmCancelGame()', record_js)
+        self.assertIn('id="confirmModal"', index_html)
+        self.assertIn('data-quit-game', record_js)
+        self.assertIn('data-do="quit"', record_js)
+        self.assertIn('Quit without saving', record_js)
         self.assertIn('.modal-actions', styles_css)
 
-    def test_record_page_prompts_to_save_when_target_is_reached(self):
+    def test_record_prompts_to_save_at_target_and_reverses_sides_on_save(self):
+        record_js = (ROOT / "app" / "web" / "assets" / "js" / "record.js").read_text()
+
+        self.assertIn("Math.max(prevScores.blue, prevScores.red) < STRICT_TARGET", record_js)
+        self.assertIn("Math.max(nextScores.blue, nextScores.red) >= STRICT_TARGET", record_js)
+        self.assertIn("Keep playing", record_js)
+        self.assertIn("state.recordSetup.blue_attack = game.initial.red_attack;", record_js)
+        self.assertIn("state.recordSetup.red_attack = game.initial.blue_attack;", record_js)
+
+    def test_record_supports_auto_switch_and_trims_trailing_swaps(self):
+        record_js = (ROOT / "app" / "web" / "assets" / "js" / "record.js").read_text()
+
+        self.assertIn("if (scored && game.autoSwap?.[side])", record_js)
+        self.assertIn('while (active.length && active[active.length - 1].name === "swap_players") active.pop();', record_js)
+
+    def test_doop_tokens_and_responsive_pages_are_wired(self):
         index_html = (ROOT / "app" / "web" / "index.html").read_text()
-        main_js = (ROOT / "app" / "web" / "assets" / "js" / "main.js").read_text()
-        record_js = (ROOT / "app" / "web" / "assets" / "js" / "record.js").read_text()
-
-        self.assertIn('id="saveGamePromptModal"', index_html)
-        self.assertIn('aria-describedby="saveGamePromptSummary"', index_html)
-        self.assertIn('id="keepScoringButton"', index_html)
-        self.assertIn('id="confirmSaveGameButton"', index_html)
-        self.assertIn("function shouldPromptToSave(game, previousScores, nextScores)", record_js)
-        self.assertIn("previousHighScore < STRICT_TARGET", record_js)
-        self.assertIn("nextHighScore >= STRICT_TARGET", record_js)
-        self.assertIn("game.savePromptShown = true;", record_js)
-        self.assertIn("openSaveGamePrompt();", record_js)
-        self.assertIn('$("#saveGamePromptModal")?.addEventListener("click"', main_js)
-        self.assertIn('$("#keepScoringButton")?.addEventListener("click", closeSaveGamePrompt);', main_js)
-        self.assertIn('$("#confirmSaveGameButton")?.addEventListener("click", async () => {', main_js)
-
-    def test_successful_save_reverses_setup_colors_by_default(self):
-        record_js = (ROOT / "app" / "web" / "assets" / "js" / "record.js").read_text()
-
-        self.assertIn("function reverseSetupTeamColorsAfterSave()", record_js)
-        self.assertIn('setSetupValue("red_attack", ids.blue_attack);', record_js)
-        self.assertIn('setSetupValue("red_defense", ids.blue_defense);', record_js)
-        self.assertIn('setSetupValue("blue_attack", ids.red_attack);', record_js)
-        self.assertIn('setSetupValue("blue_defense", ids.red_defense);', record_js)
-        self.assertIn("reverseSetupTeamColorsAfterSave();", record_js)
-
-    def test_record_page_supports_auto_switch_after_points(self):
-        index_html = (ROOT / "app" / "web" / "index.html").read_text()
-        main_js = (ROOT / "app" / "web" / "assets" / "js" / "main.js").read_text()
-        record_js = (ROOT / "app" / "web" / "assets" / "js" / "record.js").read_text()
         styles_css = (ROOT / "app" / "web" / "assets" / "styles.css").read_text()
-
-        self.assertIn('id="blueAutoSwapToggle"', index_html)
-        self.assertIn('id="redAutoSwapToggle"', index_html)
-        self.assertIn("setup-auto-switch-panel", index_html)
-        self.assertIn("auto-switch-control blue", index_html)
-        self.assertIn('id="swapSettingsPopover"', index_html)
-        self.assertIn("bindSwapLongPress();", main_js)
-        self.assertIn("openSwapSettings(side);", main_js)
-        self.assertIn('event.target.closest("[data-live-auto-swap]")', main_js)
-        self.assertIn("toggleAutoSwapAfterPoint(autoSwapToggle.dataset.liveAutoSwap, autoSwapToggle.checked);", main_js)
-        self.assertIn("autoSwapAfterPoint: setupAutoSwapSettings()", record_js)
-        self.assertIn("appendAutoSwapActions(game, delta, action.offset_time);", record_js)
-        self.assertIn('appendSwapAction(game, "red", offset, "auto_after_point")', record_js)
-        self.assertIn('appendSwapAction(game, "blue", offset, "auto_after_point")', record_js)
-        self.assertIn("function actionsForSave(game)", record_js)
-        self.assertIn('while (actions[actions.length - 1]?.name === "swap_players") actions.pop();', record_js)
-        self.assertIn("actions: actions.map((action) => ({", record_js)
-        self.assertIn("[...game.actions].reverse()", record_js)
-        self.assertNotIn("function actionLogEntries", record_js)
-        self.assertIn("const removed = game.actions.pop();", record_js)
-        self.assertIn('return `${time} · ${action.side} swapped roles`;', record_js)
-        self.assertNotIn("auto-switched", record_js)
-        self.assertIn("export function toggleAutoSwapAfterPoint", record_js)
-        self.assertIn(".setup-auto-switch-panel", styles_css)
-        self.assertIn(".auto-switch-chip", styles_css)
-        self.assertIn(".swap-toggle-row", styles_css)
-        self.assertIn(".swap-settings-popover", styles_css)
-
-    def test_game_detail_scorelines_handle_negative_scores(self):
-        utils_js = (ROOT / "app" / "web" / "assets" / "js" / "utils.js").read_text()
-        stats_js = (ROOT / "app" / "web" / "assets" / "js" / "stats.js").read_text()
-
-        self.assertIn("function formatScorePair(left, right)", utils_js)
-        self.assertIn("return `${left} : ${right}`;", utils_js)
-        self.assertIn("formatScorePair(game.red_score, game.blue_score)", stats_js)
-        self.assertIn("formatScorePair(game.player_score, game.opponent_score)", stats_js)
-        self.assertIn("score_after: formatScorePair(red, blue)", stats_js)
-        self.assertIn("${escapeHtml(formatScorePair(redScore, blueScore))}", stats_js)
-        self.assertIn('from "./utils.js";', stats_js)
-
-    def test_home_charts_refresh_public_stats(self):
-        home_js = (ROOT / "app" / "web" / "assets" / "js" / "home.js").read_text()
         router_js = (ROOT / "app" / "web" / "assets" / "js" / "router.js").read_text()
 
-        self.assertIn("export async function changeHomeChart(direction)", home_js)
-        self.assertIn("await loadHomeBootstrap({ force: true, silent: true });", home_js)
-        self.assertIn('$("#homePage")?.classList.remove("hidden");', router_js)
-        self.assertIn("await loadHomeBootstrap({ force: true });", router_js)
+        for token in ("--color-ground", "--color-accent", "--color-team-blue", "--color-team-red", "--color-win", "--color-loss"):
+            self.assertIn(token, styles_css)
+
+        for route in ("/stats/ranking", "/stats/duos", "/stats/me", 'data-route="/games"', "/admin/players", "/admin/seasons", "/admin/games", "data-site-map-trigger"):
+            self.assertIn(route, index_html)
+
+        for handler in ("loadRanking", "loadDuos", "loadGames", "loadProfile", "loadHome", "loadRecord", "loadSettings", "loadAdmin"):
+            self.assertIn(handler, router_js)
 
     def test_vite_build_pipeline_replaces_manual_cache_busting(self):
         package = json.loads((ROOT / "package.json").read_text())
@@ -161,11 +123,7 @@ class WebRecordPageTests(unittest.TestCase):
         web_sources = [
             ROOT / "app" / "web" / "index.html",
             ROOT / "app" / "web" / "assets" / "app.js",
-            ROOT / "app" / "web" / "assets" / "js" / "main.js",
-            ROOT / "app" / "web" / "assets" / "js" / "router.js",
-            ROOT / "app" / "web" / "assets" / "js" / "stats.js",
-            ROOT / "app" / "web" / "assets" / "js" / "record.js",
-            ROOT / "app" / "web" / "assets" / "js" / "home.js",
+            *sorted((ROOT / "app" / "web" / "assets" / "js").glob("*.js")),
         ]
 
         self.assertEqual("npm run build:css && vite build", package["scripts"]["build"])
@@ -178,18 +136,6 @@ class WebRecordPageTests(unittest.TestCase):
         self.assertIn("COPY --from=web-build /app/app/web/dist ./app/web/dist", dockerfile)
         for source in web_sources:
             self.assertIsNone(re.search(r'["\'](?:\.{1,2}/|/assets/)[^"\']+\?v=', source.read_text()), str(source))
-
-    def test_game_detail_history_snapshots_do_not_use_nested_side_dots(self):
-        stats_js = (ROOT / "app" / "web" / "assets" / "js" / "stats.js").read_text()
-        styles_input_css = (ROOT / "app" / "web" / "assets" / "styles.input.css").read_text()
-        styles_css = (ROOT / "app" / "web" / "assets" / "styles.css").read_text()
-
-        self.assertNotIn("side-swatch", stats_js)
-        self.assertNotIn("red-event-list", stats_js)
-        self.assertNotIn("blue-event-list", stats_js)
-        self.assertNotIn(".red .side-swatch", styles_input_css)
-        self.assertNotIn(".blue .side-swatch", styles_input_css)
-        self.assertNotIn("side-swatch", styles_css)
 
 
 if __name__ == "__main__":

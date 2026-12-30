@@ -11,6 +11,7 @@ from app.modules.games.service import Service as GameService
 from app.modules.players.service import Service as PlayerService
 from app.modules.seasons.errors import NoSeasonError
 from app.modules.seasons.service import Service as SeasonService
+from app.web_ui.loaders import load_player_profile_payload
 from app.web_ui.router import home_bootstrap, private_dashboard, record_bootstrap
 
 
@@ -24,7 +25,15 @@ class BootstrapConnectionTests(unittest.TestCase):
             "is_admin": True,
         }
         self.seasons = self.enterContext(patch.object(SeasonService, "list_seasons", return_value=[]))
+        self.seasons_stats = self.enterContext(
+            patch.object(SeasonService, "list_seasons_with_stats", return_value=[])
+        )
         self.enterContext(patch.object(PlayerService, "get_players", return_value=[self.user]))
+        self.enterContext(
+            patch.object(PlayerService, "get_players_with_activity", return_value=[self.user])
+        )
+        self.enterContext(patch.object(PlayerService, "get_players_elo", return_value=[]))
+        self.enterContext(patch.object(PlayerService, "get_starting_elos", return_value={7: 1195.0}))
         self.elo = self.enterContext(patch.object(PlayerService, "get_player_current_elo", return_value=1000.0))
         self.games = self.enterContext(patch.object(GameService, "get_all_games_summary", return_value=[]))
 
@@ -38,11 +47,23 @@ class BootstrapConnectionTests(unittest.TestCase):
             user=self.user,
             db_pool=self.pool,
             settings=SimpleNamespace(contact_email="admin@example.test"),
+            action_catalog=None,
         )
 
         self.assert_one_checkout()
         self.assertEqual(payload["me"]["user"]["current_elo"], 1195)
-        self.assertEqual(payload["public_stats"]["metrics"]["player_count"], 1)
+        self.assertEqual(payload["public_stats"]["metrics"]["player_count"], 0)
+        self.assertEqual(payload["home"]["personal"]["current_elo"], 1195.0)
+        self.assertIsNone(payload["home"]["personal"]["rank"])
+
+    def test_only_competitive_players_see_who_is_competitive(self):
+        other = {"id": 8, "username": "Bob", "is_competitive": False}
+        with patch.object(PlayerService, "get_players", return_value=[self.user, other]):
+            seen = record_bootstrap(user=self.user, db_pool=self.pool)["me"]["competitive"]
+            hidden = record_bootstrap(user={**self.user, "is_competitive": False}, db_pool=self.pool)["me"]["competitive"]
+
+        self.assertEqual(seen, {"Alice": True, "Bob": False})
+        self.assertEqual(hidden, {})
 
     def test_record_bootstrap_rolls_back_failed_rating_lookup_and_continues(self):
         self.elo.side_effect = psycopg2.Error("rating lookup failed")
@@ -96,6 +117,26 @@ class BootstrapConnectionTests(unittest.TestCase):
 
         self.assert_one_checkout()
         self.assertEqual(result["bootstrap"]["me"]["user"]["current_elo"], 1000.0)
+
+    def test_only_competitive_players_open_each_others_pages(self):
+        def opens(viewer_competitive, target_competitive, target=8):
+            profile = {"player": {"id": target, "is_competitive": target_competitive}, "games": []}
+            with (
+                patch.object(PlayerService, "get_player_profile", return_value=profile),
+                patch.object(GameService, "get_scoring_actions_by_game_ids", return_value={}),
+            ):
+                try:
+                    user = {**self.user, "is_competitive": viewer_competitive}
+                    load_player_profile_payload(self.pool, target, user=user, season_id=None, action_catalog=None)
+                except PermissionError:
+                    return False
+            return True
+
+        self.assertTrue(opens(True, True))
+        self.assertFalse(opens(True, False))
+        self.assertFalse(opens(False, True))
+        self.assertFalse(opens(False, False))
+        self.assertTrue(opens(False, False, target=7), "your own page always opens")
 
 
 if __name__ == "__main__":

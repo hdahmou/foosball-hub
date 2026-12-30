@@ -13,7 +13,10 @@ class WebRecordAuthTests(unittest.TestCase):
     def setUp(self):
         app = FastAPI()
         app.include_router(router)
-        app.state.settings = SimpleNamespace(cookie_secret_key="test-key" * 4)
+        app.state.settings = SimpleNamespace(
+            cookie_secret_key="test-key" * 4,
+            contact_email="admin@example.com",
+        )
         app.state.db_pool = Mock()
         app.state.action_catalog = object()
         self.client = self.enterContext(TestClient(app))
@@ -52,7 +55,9 @@ class WebRecordAuthTests(unittest.TestCase):
             response = self.client.get("/web/record/bootstrap")
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["players"], [])
+        payload = response.json()
+        self.assertEqual(payload["players"], [])
+        self.assertEqual(payload["contact_email"], "admin@example.com")
 
 
 if __name__ == "__main__":

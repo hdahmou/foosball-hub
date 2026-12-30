@@ -20,7 +20,7 @@ class WebCompetitiveRequest(BaseModel):
 
 class WebPasswordRequest(BaseModel):
     current_password: str = Field(min_length=1)
-    new_password: str = Field(min_length=6, max_length=128)
+    new_password: str = Field(min_length=6)
 
 
 class BalanceRequest(BaseModel):

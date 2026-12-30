@@ -1,56 +1,50 @@
-import { $, $$ } from "./dom.js";
-import { replayCharts } from "./charts.js";
-import { refreshAvatars } from "./avatars.js";
-import { loadAdminDashboard } from "./admin.js";
-import { loadHomeBootstrap } from "./home.js";
-import { loadRecordBootstrap, renderRecordPreview } from "./record.js";
-import { loadPrivateDashboard, populateStatsSeasonSelect, renderPrivateLocked, setStatsPanel } from "./stats.js";
-import { loadAccountSettings, openLogin } from "./session.js";
-import { invalidateSeasonData, state } from "./state.js";
-import { afterNextPaint, refreshFocusableState, toast } from "./ui.js";
+import { loadAdmin } from "./admin.js";
+import { $, $$, closeAllModals, escapeHtml } from "./dom.js";
+import { closeGameModal } from "./game-modal.js";
+import { loadHome, stopHomeReplay } from "./home.js";
+import { loadRecord, stopRecordTimer } from "./record.js";
+import { applySession, closeAccountMenu, openLogin, syncContactLinks } from "./session.js";
+import { clearAdminCredentials, invalidateData, state } from "./state.js";
+import { loadDuos } from "./stats-duos.js";
+import { loadGames } from "./stats-games.js";
+import { loadProfile } from "./stats-profile.js";
+import { loadRanking } from "./stats-ranking.js";
+import { loadSettings } from "./settings.js";
 import { beginPageView, track } from "./telemetry.js";
+import { toast } from "./ui.js";
+import { isMe, monthYear, seasonLabel } from "./utils.js";
 
 export function routeFromLocation() {
   const path = window.location.pathname.replace(/\/+$/, "");
   return path || "/";
 }
 
-function queryToString(query) {
-  if (!query) return "";
-  if (typeof query === "string") return query ? `?${query.replace(/^\?/, "")}` : "";
-  const params = new URLSearchParams();
-  Object.entries(query).forEach(([key, value]) => {
-    if (value !== undefined && value !== null && value !== "") params.set(key, String(value));
-  });
-  const text = params.toString();
-  return text ? `?${text}` : "";
-}
-
 export function navigate(route, options = {}) {
-  const normalized = route === "/" ? "/" : `/${String(route).replace(/^\/+/, "")}`;
-  const url = `${normalized === "/" ? "/" : normalized}${queryToString(options.query)}`;
+  const raw = String(route || "/");
+  const [rawPath, inlineQuery] = raw.split("?");
+  const normalized = rawPath === "/" || !rawPath ? "/" : `/${rawPath.replace(/^\/+/, "")}`;
+  const query = options.query
+    ? `?${new URLSearchParams(options.query).toString()}`
+    : inlineQuery
+      ? `?${inlineQuery}`
+      : "";
+  const url = `${normalized}${query}`;
   track("nav.click", { from: state.route, to: normalized });
-  if (`${window.location.pathname}${window.location.search}` !== url) window.history.pushState({}, "", url);
-  renderRoute(normalized);
+  if (`${window.location.pathname}${window.location.search}` !== url) {
+    window.history.pushState({}, "", url);
+  }
+  renderRoute(normalized, { resetScroll: true });
 }
 
-function renderNav() {
-  $$('[data-route]').forEach((link) => {
-    const route = link.getAttribute("data-route") || "/";
-    const active = route === state.route || (route === "/stats/global" && state.route.startsWith("/stats"));
-    link.classList.toggle("active", active);
-    if (active) link.setAttribute("aria-current", "page");
-    else link.removeAttribute("aria-current");
-  });
-}
+let pendingFocusMain = false;
 
 function finalizeRoute(title) {
   if (title) document.title = `${title} · Foosball Hub`;
-  afterNextPaint(() => {
-    refreshAvatars();
-    replayCharts();
-    refreshFocusableState();
-  }, 2);
+  const shouldFocusMain = pendingFocusMain;
+  pendingFocusMain = false;
+  if (shouldFocusMain && !$$(".modal-backdrop:not(.hidden)").length) {
+    $("#mainContent")?.focus({ preventScroll: true });
+  }
 }
 
 function typesetMath(root) {
@@ -59,97 +53,193 @@ function typesetMath(root) {
   mathJax.typesetPromise(root ? [root] : undefined).catch(() => {});
 }
 
-let lastPageDay;
+function setCurrent(link, current) {
+  if (current) link.setAttribute("aria-current", "page");
+  else link.removeAttribute("aria-current");
+}
 
-export async function renderRoute(route = routeFromLocation(), { force = false } = {}) {
-  // A tab can stay open across a season change at midnight UTC.
+function syncHeaderNav(route) {
+  $$("#signedInNav a").forEach((link) => {
+    const target = link.getAttribute("data-route") || "/";
+    setCurrent(link, target.startsWith("/stats") ? route.startsWith("/stats") : route === target);
+  });
+}
+
+function populateSeasonSelect() {
+  const select = $("#statsSeasonSelect");
+  if (!select) return;
+  const visible = state.seasons.filter((s) => s.status !== "scheduled");
+  const current = visible.find((s) => s.status === "current");
+  const options = [];
+  if (current) options.push(`<option value="">This season</option>`);
+  visible
+    .filter((s) => s.status === "closed")
+    .forEach((s) => {
+      options.push(`<option value="${s.id}">${seasonLabel(s)}</option>`);
+    });
+  if (!options.length) options.push(`<option value="">No season</option>`);
+  select.innerHTML = options.join("");
+  select.value = state.selectedStatsSeasonId || "";
+  // Phones have no room for two dates: there a finished season is named by its last month.
+  const full = select.selectedOptions[0]?.textContent || "This season";
+  const closed = visible.find((s) => String(s.id) === select.value);
+  const short = closed ? escapeHtml(monthYear(closed.end_date)) : escapeHtml(full).replace(/^This /, "<i>This </i>");
+  $("#statsSeasonLabel").innerHTML = `<span>${escapeHtml(full)}</span><span>${short}</span>`;
+}
+
+function syncSubnavTabs(selector, attr, activeKey) {
+  $$(selector).forEach((tab) => {
+    setCurrent(tab, tab.getAttribute(attr) === activeKey);
+  });
+}
+
+let lastDay;
+
+export async function renderRoute(
+  route = routeFromLocation(),
+  { force = false, resetScroll = false } = {}
+) {
   const today = new Date().toISOString().slice(0, 10);
-  if (lastPageDay !== today) {
-    invalidateSeasonData();
-    lastPageDay = today;
+  if (lastDay !== today) {
+    invalidateData();
+    lastDay = today;
   }
-  if (route === "/stats") route = "/stats/global";
-  const requestedPlayer = new URLSearchParams(window.location.search).get("player");
-  if (route === "/stats/player" && requestedPlayer) state.pendingProfileId = requestedPlayer;
+
+  closeAccountMenu();
+  closeGameModal();
+  closeAllModals();
+  stopHomeReplay();
+  document.dispatchEvent(new CustomEvent("app:dismiss-popovers"));
+  if (route !== "/record") {
+    document.body.classList.remove("record-live-mode");
+    stopRecordTimer();
+  }
+
+  // Normalize aliases
+  if (route === "/stats") route = "/stats/me"; // the first tab
+  if (route === "/stats/global") route = "/stats/ranking";
+  if (route === "/stats/games") {
+    route = "/games"; // where it was before
+    window.history.replaceState({}, "", route);
+  }
+  if (route === "/admin") route = "/admin/players";
+
+  if (route !== "/admin/players") {
+    clearAdminCredentials();
+  }
+
   state.route = route;
   beginPageView(route);
-  renderNav();
-  $$('.page-view').forEach((page) => page.classList.add("hidden"));
-  document.body.classList.toggle("record-mode", route === "/record");
-  if (route !== "/record") document.body.classList.remove("record-live-mode");
+  syncHeaderNav(route);
+  $$(".page-view").forEach((el) => el.classList.add("hidden"));
+
+  pendingFocusMain = resetScroll;
+  if (resetScroll) {
+    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+  }
 
   if (route === "/record") {
     $("#recordPage")?.classList.remove("hidden");
-    await loadRecordBootstrap({ force });
-    renderRecordPreview();
-    finalizeRoute("Add game");
+    await loadRecord({ force, onSession: applySession });
+    finalizeRoute("Record a game");
     return;
   }
 
-  if (route.startsWith("/stats")) {
-    const panel = route === "/stats/player" ? "player" : "global";
+  if (route.startsWith("/stats") || route === "/games") {
+    const games = route === "/games";
     $("#statsPage")?.classList.remove("hidden");
-    await loadHomeBootstrap({ force: false, silent: true });
-    populateStatsSeasonSelect();
-    if (state.authenticated) await loadPrivateDashboard({ force, panel });
-    else renderPrivateLocked();
-    setStatsPanel(panel);
-    finalizeRoute(panel === "player" ? "Player profile" : "League Dashboard");
-    return;
-  }
+    $("#statsTitle").textContent = games ? "Games" : "Stats";
+    $("#statsTitle").classList.toggle("sr", !games);
+    $("#statsTabs").classList.toggle("hidden", games);
+    if (!state.homePayload) {
+      await loadHome({ force: false, onSession: applySession }).catch(() => {});
+    }
+    populateSeasonSelect();
 
-  if (route === "/admin") {
-    const canShowAdmin = await loadAdminDashboard({ force });
-    if (!canShowAdmin) {
-      $("#adminPage")?.classList.remove("hidden");
-      finalizeRoute("Admin");
+    if (!state.authenticated) {
+      const content = $("#statsContent");
+      if (content) {
+        content.innerHTML = `<section class="empty">
+          <h2>Sign in to see the ${games ? "games" : "stats"}</h2>
+          <p>${games ? "Every game of the season" : "Your profile, the leaderboard and duos"}</p>
+          <button type="button" class="btn" data-stats-signin><span>Sign in</span></button>
+        </section>`;
+        content.querySelector("[data-stats-signin]")?.addEventListener("click", openLogin);
+      }
+      finalizeRoute(games ? "Games" : "Stats");
       return;
     }
-    $("#adminPage")?.classList.remove("hidden");
-    finalizeRoute("Admin");
+
+    if (games) {
+      await loadGames({ force });
+      finalizeRoute("Games");
+    } else if (route === "/stats/duos") {
+      syncSubnavTabs("[data-stats-tab]", "data-stats-tab", "duos");
+      await loadDuos({ force });
+      finalizeRoute("Duos");
+    } else if (route === "/stats/me" || route === "/stats/player") {
+      const player = Number(new URLSearchParams(window.location.search).get("player")) || state.me?.id;
+      const own = isMe(player);
+      syncSubnavTabs("[data-stats-tab]", "data-stats-tab", own ? "me" : "");
+      await loadProfile({ playerId: player, force });
+      finalizeRoute(own ? "Profile" : state.profileData?.player?.username || "Player");
+    } else {
+      syncSubnavTabs("[data-stats-tab]", "data-stats-tab", "ranking");
+      await loadRanking({ force });
+      finalizeRoute("Leaderboard");
+    }
     return;
   }
 
   if (route === "/settings") {
-    const canShowSettings = await loadAccountSettings();
-    if (!canShowSettings) {
+    $("#settingsPage")?.classList.remove("hidden");
+    const ok = await loadSettings({ onSession: applySession });
+    if (!ok) {
       window.history.replaceState({}, "", "/");
-      state.route = "/";
-      renderNav();
-      $("#homePage")?.classList.remove("hidden");
-      await loadHomeBootstrap({ force: true });
-      toast("Sign in to open settings.", "info", 2400);
+      toast("Sign in to open settings.", "info", 2200);
+      await renderRoute("/", { force: true, resetScroll: true });
       openLogin();
-      finalizeRoute("Home");
       return;
     }
-    $("#settingsPage")?.classList.remove("hidden");
     finalizeRoute("Settings");
     return;
   }
 
-  if (route === "/terms") {
-    $("#termsPage")?.classList.remove("hidden");
-    await loadHomeBootstrap({ force: false, silent: true });
-    finalizeRoute("Terms of Use");
+  if (route.startsWith("/admin")) {
+    $("#adminPage")?.classList.remove("hidden");
+    if (!state.homePayload) {
+      await loadHome({ force: false, onSession: applySession }).catch(() => {});
+    }
+    const tab = route === "/admin/seasons" ? "seasons" : route === "/admin/games" ? "games" : "players";
+    syncSubnavTabs("[data-admin-tab]", "data-admin-tab", tab);
+    await loadAdmin(tab, { force, onSession: applySession });
+    finalizeRoute("Admin");
     return;
   }
 
   if (route === "/elo") {
     const page = $("#eloPage");
     page?.classList.remove("hidden");
-    await loadHomeBootstrap({ force: false, silent: true });
+    if (!state.homePayload) await loadHome({ force: false, onSession: applySession }).catch(() => {});
     typesetMath(page);
-    finalizeRoute("How ELO works");
+    finalizeRoute("How Elo works");
+    return;
+  }
+
+  if (route === "/terms") {
+    $("#termsPage")?.classList.remove("hidden");
+    if (!state.homePayload) await loadHome({ force: false, onSession: applySession }).catch(() => {});
+    syncContactLinks();
+    finalizeRoute("Terms of Use");
     return;
   }
 
   $("#homePage")?.classList.remove("hidden");
-  await loadHomeBootstrap({ force: true });
+  await loadHome({ force: true, onSession: applySession });
   finalizeRoute("Home");
 }
 
 export async function refreshCurrentPage() {
-  invalidateSeasonData();
+  invalidateData();
   await renderRoute(state.route, { force: true });
 }

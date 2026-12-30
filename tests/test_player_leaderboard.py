@@ -15,15 +15,27 @@ class PlayerLeaderboardTests(unittest.TestCase):
         repository.list_seasons.return_value = [{"id": 8}, {"id": 7}, {"id": 6}, {"id": 2}]
         alice = {"id": 1, "username": "Alice", "is_competitive": True}
         repository.get_player_profile_meta.return_value = alice
-        repository.get_players.return_value = [alice, {"id": 2, "username": "Bob", "is_competitive": True}]
-        repository.get_latest_elos.side_effect = [{2: 1189}, {}]
+        repository.get_players_elo.return_value = [{"player_id": 2, "username": "Bob", "elo_score": 1189.0}]
+        repository.get_latest_elos.return_value = {}
         repository.get_peak_elos.return_value = {1: 1370}
         repository.list_player_profile_rows.return_value = []
         repository.list_player_profile_swap_rows.return_value = []
+        repository.list_player_goal_counts.return_value = {}
 
         profile = service.get_player_profile(1)
 
-        self.assertEqual(profile["ranking"], {"rank": 1, "elo": 1195, "elo_history": [1195]})
+        self.assertEqual(
+            profile["ranking"],
+            {
+                "rank": None,
+                "ranked_player_count": 1,
+                "elo": 1195,
+                "starting_elo": 1195.0,
+                "peak_elo": 1195,
+                "elo_history": [1195],
+                "elo_series": [],
+            },
+        )
         self.assertEqual(service.get_player_current_elo(1), 1195)
         repository.get_peak_elos.assert_called_with(6, [1])
         repository.get_latest_season.assert_not_called()

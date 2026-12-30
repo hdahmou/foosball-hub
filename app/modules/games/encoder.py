@@ -13,9 +13,8 @@ BASE64_CHARS = string.ascii_uppercase + string.ascii_lowercase + string.digits +
 MAX_TWO_DIGIT_VALUE = 64**2 - 1
 STRICT_GAME_TYPE_ID = 1
 MIN_COMPLETED_SCORE = 10
-STRICT_TARGET_SCORE = MIN_COMPLETED_SCORE
 
-_ID_ACTION_TYPE_MAP = json.loads(
+ID_ACTION_TYPE_MAP = json.loads(
     Path(__file__).with_name("id_action_type_map.json").read_text(encoding="utf-8-sig")
 )
 _ACTION_TYPE_ID_LOOKUP = {
@@ -24,7 +23,7 @@ _ACTION_TYPE_ID_LOOKUP = {
         action_type.get("side") or "",
         action_type.get("position") or "",
     ): int(action_id)
-    for action_id, action_type in _ID_ACTION_TYPE_MAP.items()
+    for action_id, action_type in ID_ACTION_TYPE_MAP.items()
 }
 
 WIRE_ONLY_ACTIONS = {"start_game", "end_game"}
@@ -33,7 +32,7 @@ WIRE_ONLY_ACTIONS = {"start_game", "end_game"}
 def mapped_action_names() -> frozenset[str]:
     return frozenset(
         str(action_type["name"])
-        for action_type in _ID_ACTION_TYPE_MAP.values()
+        for action_type in ID_ACTION_TYPE_MAP.values()
         if action_type["name"] not in WIRE_ONLY_ACTIONS
     )
 

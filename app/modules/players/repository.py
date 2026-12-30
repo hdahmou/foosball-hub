@@ -32,6 +32,29 @@ class Repository(SeasonRepositoryMixin):
         finally:
             cursor.close()
 
+    def list_players_with_activity(self, current_season_id: int | None) -> list[dict[str, Any]]:
+        """Return active players with last game timestamp and current-season participation."""
+        with self.dict_cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT
+                    p.id,
+                    p.username,
+                    p.is_competitive,
+                    p.is_admin,
+                    MAX(g.start_time) AS last_game_at,
+                    COALESCE(BOOL_OR(g.fk_season = %s), false) AS played_current_season
+                FROM player p
+                LEFT JOIN player_game pg ON pg.fk_player = p.id
+                LEFT JOIN game g ON g.id = pg.fk_game
+                WHERE p.is_active = true
+                GROUP BY p.id, p.username, p.is_competitive, p.is_admin
+                ORDER BY p.username ASC
+                """,
+                (current_season_id,),
+            )
+            return cursor.fetchall()
+
     def get_players_elo(self, season_id: int) -> list[dict[str, Any]]:
         cursor = self.dict_cursor()
         try:
@@ -41,7 +64,6 @@ class Repository(SeasonRepositoryMixin):
                     SELECT
                         pg.fk_player,
                         pg.elo_score,
-                        g.start_time,
                         ROW_NUMBER() OVER (
                             PARTITION BY pg.fk_player
                             ORDER BY g.start_time DESC, g.id DESC
@@ -51,7 +73,7 @@ class Repository(SeasonRepositoryMixin):
                     WHERE g.fk_season = %s
                 ),
                 latest_games AS (
-                    SELECT fk_player, elo_score, start_time
+                    SELECT fk_player, elo_score
                     FROM ranked_games
                     WHERE rn = 1
                 )
@@ -112,7 +134,7 @@ class Repository(SeasonRepositoryMixin):
                 JOIN player opponent ON pg_opponent.fk_player = opponent.id
                 WHERE pg_target.fk_player = %s
                 AND g.fk_season = %s
-                ORDER BY g.start_time ASC, g.id ASC, opponent.username ASC, opponent.id ASC
+                ORDER BY g.start_time ASC, g.id ASC, pg_opponent.initial_position ASC, opponent.id ASC
                 """,
                 (player_id, season_id),
             )
@@ -146,6 +168,27 @@ class Repository(SeasonRepositoryMixin):
             return cursor.fetchall()
         finally:
             cursor.close()
+
+    def list_player_goal_counts(self, player_id: int, season_id: int) -> dict[int, int]:
+        """Count positive scoring actions by a player per game in the selected season."""
+        with self.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT
+                    g.id AS game_id,
+                    COUNT(*) AS goals_scored
+                FROM player_game pg
+                JOIN game g ON pg.fk_game = g.id
+                JOIN action a ON a.fk_player_game = pg.id
+                JOIN action_type at ON a.fk_action_type = at.id
+                WHERE pg.fk_player = %s
+                AND g.fk_season = %s
+                AND (at.actor_team_score_impact > 0 OR at.other_team_score_impact < 0)
+                GROUP BY g.id
+                """,
+                (player_id, season_id),
+            )
+            return {int(game_id): int(count) for game_id, count in cursor.fetchall()}
 
 
     def get_player_id_by_username(self, username: str) -> int | None:

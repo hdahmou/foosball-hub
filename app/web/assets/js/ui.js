@@ -1,36 +1,18 @@
-import { $, $$, escapeHtml } from "./dom.js";
-import { eloLeague } from "./utils.js";
-
-export function leagueBadge(value, extraClass = "") {
-  const league = eloLeague(value);
-  if (!league) return "";
-  const classes = ["league-badge", `league-${league.key}`, extraClass].filter(Boolean).join(" ");
-  return `<span class="${escapeHtml(classes)}" title="${escapeHtml(`${league.label} league`)}">${escapeHtml(league.label)}</span>`;
-}
-
-export function afterNextPaint(callback, frames = 2) {
-  let remaining = Math.max(1, frames);
-  const tick = () => {
-    remaining -= 1;
-    if (remaining <= 0) callback();
-    else requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
-}
+import { $, escapeHtml } from "./dom.js";
 
 export function setBusy(button, busy, busyLabel = "Working…") {
   if (!button) return;
   if (busy) {
-    if (!button.dataset.idleLabel) button.dataset.idleLabel = button.textContent || "";
+    if (!button.dataset.idleLabel) button.dataset.idleLabel = button.innerHTML;
     button.dataset.busy = "true";
     button.setAttribute("aria-busy", "true");
     button.disabled = true;
-    button.textContent = busyLabel;
+    button.innerHTML = `<span>${escapeHtml(busyLabel)}</span>`;
   } else {
     button.dataset.busy = "false";
     button.removeAttribute("aria-busy");
     button.disabled = false;
-    if (button.dataset.idleLabel) button.textContent = button.dataset.idleLabel;
+    if (button.dataset.idleLabel) button.innerHTML = button.dataset.idleLabel;
     delete button.dataset.idleLabel;
   }
 }
@@ -49,8 +31,12 @@ export function toast(message, type = "info", timeout = 4200) {
   }, timeout);
 }
 
-export function refreshFocusableState() {
-  $$('[disabled]').forEach((element) => element.setAttribute('aria-disabled', 'true'));
-  $$('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled])')
-    .forEach((element) => element.removeAttribute('aria-disabled'));
+// A page while it loads: nothing at first, words only when it takes longer.
+export function pageLoading(root, text = "Loading") {
+  root.innerHTML = `<p class="wait" role="status">${escapeHtml(text)}</p>`;
+}
+
+export function pageError(root, error, retry) {
+  root.innerHTML = `<section class="empty"><h2>This page could not load</h2><p>${escapeHtml(error?.message || "Check your internet connection")}</p><button type="button" class="btn" data-tone="secondary"><span>Try again</span></button></section>`;
+  root.querySelector("button").addEventListener("click", retry);
 }

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import math
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import Request
@@ -71,6 +71,9 @@ ALLOWED_EVENT_NAMES = {
     "audit.login_success",
     "audit.login_failure",
     "audit.private_dashboard_access",
+    "audit.ranking_access",
+    "audit.duos_access",
+    "audit.games_list_access",
     "audit.player_profile_access",
     "audit.game_detail_access",
     "custom.event",
@@ -175,10 +178,10 @@ def _safe_player_id(user: dict[str, Any] | None) -> int | None:
 
 def _safe_datetime(value: datetime | None) -> datetime:
     if value is None:
-        return datetime.now(timezone.utc)
+        return datetime.now(UTC)
     if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
 
 
 def _bounded(value: Any, max_length: int) -> str | None:
