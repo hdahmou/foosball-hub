@@ -74,6 +74,8 @@ export function applySession(mePayload, { needsSetup } = {}) {
   $("#accountMenuWrap")?.classList.toggle("hidden", !state.authenticated);
   $("#signedOutActions")?.classList.toggle("hidden", state.authenticated || state.needsSetup);
   $("#menuAdminLink")?.classList.toggle("hidden", !state.me?.is_admin);
+  // The leaderboard is between competitive players
+  $("[data-stats-tab='ranking']")?.classList.toggle("hidden", state.authenticated && !state.me.is_competitive);
 
   if (state.authenticated && state.me) {
     const slot = $("#headerAvatarSlot");

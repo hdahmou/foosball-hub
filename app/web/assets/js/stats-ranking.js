@@ -6,7 +6,7 @@ import { ICONS } from "./icons.js";
 import { mountRankChart } from "./rank-chart.js";
 import { state } from "./state.js";
 import { pageError, pageLoading } from "./ui.js";
-import { isMe, leagueLabel, percentage, playerTag, plural, roundedElo } from "./utils.js";
+import { cardFor, isMe, leagueLabel, percentage, playerTag, plural, roundedElo } from "./utils.js";
 import { formStrip, splitBar } from "./visuals.js";
 
 const FOLD_FROM = 15; // with more players only the first one and the ones around you are open
@@ -86,7 +86,7 @@ function playerRow(player) {
 
 function foldedRow(players) {
   const [first, last] = [players[0].rank, players[players.length - 1].rank];
-  return `<button class="rk-f" type="button" data-open="${first}" aria-label="Show places ${first} to ${last}"><b>${first}–${last}</b><span class="rk-i">${players.slice(0, 8).map((player) => face(player.username, { size: "sm" })).join("")}</span><span class="rk-n"><span>${plural(players.length, "player")}</span>${ICONS.chevron}</span></button>`;
+  return `<button class="rk-f" type="button" data-open="${first}" aria-label="Show places ${first} to ${last}"><b>${first}–${last}</b><span class="rk-i">${players.slice(0, 8).map((player) => face(player.username, { size: "sm", attributes: cardFor(player.player_id, player.username) })).join("")}</span><span class="rk-n"><span>${plural(players.length, "player")}</span>${ICONS.chevron}</span></button>`;
 }
 
 function renderRanking(root = $("#statsContent")) {

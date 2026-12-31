@@ -22,6 +22,19 @@ class Repository(SeasonRepositoryMixin):
         finally:
             cursor.close()
 
+    def get_last_game_at(self, player_id: int) -> datetime | None:
+        with self.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT MAX(g.start_time)
+                FROM player_game pg
+                JOIN game g ON g.id = pg.fk_game
+                WHERE pg.fk_player = %s
+                """,
+                (player_id,),
+            )
+            return cursor.fetchone()[0]
+
     def get_players(self) -> list[dict[str, Any]]:
         cursor = self.dict_cursor()
         try:

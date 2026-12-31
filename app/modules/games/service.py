@@ -7,6 +7,7 @@ from psycopg2.pool import ThreadedConnectionPool
 
 from app.core.redaction import display_username as _display_username
 from app.db.service import BaseService
+from app.modules.achievements.service import Service as AchievementService
 from app.modules.games.action_catalog import ActionCatalog
 from app.modules.games.elo import (
     build_updated_elo_scores,
@@ -33,6 +34,17 @@ class Service(BaseService[Repository]):
     ) -> None:
         self.repository = Repository(db_pool, conn=conn)
         self.action_catalog = action_catalog
+        self.last_unlocked_achievements: list[dict[str, Any]] = []
+
+    def _sync_achievements(
+        self,
+        season_id: int,
+        player_ids: list[int],
+    ) -> list[dict[str, Any]]:
+        conn = getattr(self.repository, "conn", None)
+        if conn is None or not player_ids:
+            return []
+        return AchievementService(conn=conn).sync_season_for_players(season_id, player_ids)
 
     def add_game(self, b64_message: str, registered_by_player_id: int | None = None) -> int:
         today = utc_today()
@@ -103,6 +115,7 @@ class Service(BaseService[Repository]):
                 from_datetime=game_date,
             )
             self.repository.update_player_game_elo_scores(updated_elo_scores)
+            self.last_unlocked_achievements = self._sync_achievements(season["id"], player_ids)
             self.repository.commit()
             return game_id
         except Exception:
@@ -121,6 +134,12 @@ class Service(BaseService[Repository]):
             if game_context is None:
                 raise NotFoundError("Game not found")
 
+            affected_player_ids = (
+                [int(row["player_id"]) for row in self.repository.get_players_by_game(game_id)]
+                if getattr(self.repository, "conn", None) is not None
+                and hasattr(self.repository, "get_players_by_game")
+                else []
+            )
             self.repository.unlink_messages_for_game(game_id)
             self.repository.delete_game(game_id)
             updated_elo_scores = build_updated_elo_scores(
@@ -130,6 +149,7 @@ class Service(BaseService[Repository]):
             )
             self.repository.update_player_game_elo_scores(updated_elo_scores)
             self._recalculate_dependent_seasons(game_context["fk_season"])
+            self._sync_achievements(game_context["fk_season"], affected_player_ids)
             self.repository.commit()
         except Exception:
             self.repository.rollback()

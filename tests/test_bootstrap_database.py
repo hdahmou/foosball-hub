@@ -78,19 +78,20 @@ class BootstrapMigrationsTests(unittest.TestCase):
         cursor.fetchone.return_value = (1,)
         self.assertTrue(bootstrap_database._log_admin_state(conn))
 
-    def test_main_runs_schema_migrations_and_admin_log_in_order(self):
+    def test_main_runs_schema_migrations_achievements_and_admin_log_in_order(self):
         events: list[str] = []
         conn = MagicMock()
         with (
             patch.object(bootstrap_database, "_connect_with_retries", return_value=conn),
             patch.object(bootstrap_database, "_ensure_schema", side_effect=lambda _: events.append("schema")),
             patch.object(bootstrap_database, "_apply_migrations", side_effect=lambda _: events.append("migrate")),
+            patch.object(bootstrap_database, "_sync_achievements", side_effect=lambda _: events.append("achievements")),
             patch.object(bootstrap_database, "_log_admin_state", side_effect=lambda _: events.append("admin")),
         ):
             exit_code = bootstrap_database.main()
 
         self.assertEqual(exit_code, 0)
-        self.assertEqual(events, ["schema", "migrate", "admin"])
+        self.assertEqual(events, ["schema", "migrate", "achievements", "admin"])
         conn.close.assert_called_once_with()
 
 

@@ -7,6 +7,7 @@ from psycopg2.extensions import connection
 from psycopg2.pool import ThreadedConnectionPool
 
 from app.db.service import BaseService
+from app.modules.achievements.service import Service as AchievementService
 from app.modules.games.elo import recalculate_full_season
 from app.modules.seasons.errors import ValidationError
 from app.modules.seasons.repository import Repository, get_selected_season, utc_today
@@ -40,7 +41,8 @@ class Service(BaseService[Repository]):
     def create_season(self, start_date: date) -> dict[str, Any]:
         try:
             self.repository.acquire_advisory_lock()
-            self._set_previous_end_date(self.repository.get_latest_season(), start_date)
+            previous = self.repository.get_latest_season()
+            self._set_previous_end_date(previous, start_date)
 
             created_season = self.repository.insert_season(start_date=start_date)
             self.repository.reassign_games_to_season_from_date(
@@ -49,6 +51,12 @@ class Service(BaseService[Repository]):
             )
 
             recalculate_full_season(self.repository, created_season["id"])
+            conn = getattr(self.repository, "conn", None)
+            if conn is not None:
+                achievements = AchievementService(conn=conn)
+                if previous is not None:
+                    achievements.sync_season_for_players(int(previous["id"]))
+                achievements.sync_season_for_players(int(created_season["id"]))
 
             self.repository.commit()
             return created_season

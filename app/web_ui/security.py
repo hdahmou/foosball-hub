@@ -112,6 +112,17 @@ def require_web_user(
     return user
 
 
+def require_competitive_user(
+    user: dict[str, Any] = Depends(require_web_user),
+) -> dict[str, Any]:
+    if not bool(user.get("is_competitive")):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The leaderboard is for competitive players",
+        )
+    return user
+
+
 def require_admin_user(
     user: dict[str, Any] = Depends(require_web_user),
 ) -> dict[str, Any]:

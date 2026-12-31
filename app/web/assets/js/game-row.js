@@ -2,15 +2,16 @@
 // A team comes with its attack first. Side by side, the attack stands next to the score, as in the game window.
 import { face } from "./avatars.js";
 import { escapeHtml } from "./dom.js";
-import { formatRelativeDay, isMe, isoDayKey, plural, signedElo } from "./utils.js";
+import { cardFor, formatRelativeDay, isMe, isoDayKey, plural, signedElo } from "./utils.js";
 import { scorePill, whoWasAhead } from "./visuals.js";
 
-function team(members, side, size) {
+function team(members, side, size, cards) {
   const players = members
     .map((member) => {
       const name = member.username || "Player";
-      const me = isMe(member.player_id ?? member.id);
-      return `<span class="gr-p"${me ? ` data-me="yes"` : ""}>${face(name, { size })}<span>${escapeHtml(name)}</span></span>`;
+      const id = member.player_id ?? member.id;
+      const me = isMe(id);
+      return `<span class="gr-p"${me ? ` data-me="yes"` : ""}${cards ? cardFor(id, name) : ""}>${face(name, { size })}<span>${escapeHtml(name)}</span></span>`;
     })
     .join("");
   return `<span class="gr-t gr-${side}">${players}</span>`;
@@ -30,7 +31,8 @@ function lastColumn(game, last) {
 
 // last: what the last column shows, "elo", "goals" or "" (no column)
 // flow: with the "Who was ahead" chart. big: the newest game on Home.
-export function gameRow(game, { last = "elo", flow = false, big = false, open = true } = {}) {
+// cards: pointing at a player opens their card. Not on a card itself.
+export function gameRow(game, { last = "elo", flow = false, big = false, open = true, cards = true } = {}) {
   const blue = Number(game.blue_score ?? 0);
   const red = Number(game.red_score ?? 0);
   const winner = blue > red ? "blue" : red > blue ? "red" : "none";
@@ -40,7 +42,7 @@ export function gameRow(game, { last = "elo", flow = false, big = false, open = 
     ? ` type="button" data-open-game="${Number(game.game_id)}" aria-label="${escapeHtml(`${names(game.blue_team)} ${blue}, ${names(game.red_team)} ${red}`)}"`
     : "";
   const size = big ? "" : "xs";
-  return `<${tag} class="gr" data-win="${winner}"${last ? "" : ` data-plain="yes"`}${big ? ` data-big="yes"` : ""}${attrs}>${team(game.blue_team || [], "b", size)}<span class="gr-s">${scorePill(blue, red, { size: big ? "lg" : "" })}</span>${team(game.red_team || [], "r", size)}${flow ? whoWasAhead(game.score_progression, game.duration_seconds) : ""}${lastColumn(game, last)}</${tag}>`;
+  return `<${tag} class="gr" data-win="${winner}"${last ? "" : ` data-plain="yes"`}${big ? ` data-big="yes"` : ""}${attrs}>${team(game.blue_team || [], "b", size, cards)}<span class="gr-s">${scorePill(blue, red, { size: big ? "lg" : "" })}</span>${team(game.red_team || [], "r", size, cards)}${flow ? whoWasAhead(game.score_progression, game.duration_seconds) : ""}${lastColumn(game, last)}</${tag}>`;
 }
 
 export function groupByDay(games = []) {

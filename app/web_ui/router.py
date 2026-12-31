@@ -36,6 +36,7 @@ from app.web_ui.loaders import (
     load_game_detail_payload,
     load_games_page_payload,
     load_home_payload,
+    load_player_card_payload,
     load_player_profile_payload,
     load_private_dashboard,
     load_ranking_payload,
@@ -57,6 +58,7 @@ from app.web_ui.schemas import (
 from app.web_ui.security import (
     clear_session_cookie,
     optional_web_user,
+    require_competitive_user,
     require_web_user,
     set_session_cookie,
 )
@@ -311,7 +313,7 @@ def record_bootstrap(
 def private_dashboard(
     request: Request,
     season_id: int | None = Query(None),
-    user: dict[str, Any] = Depends(require_web_user),
+    user: dict[str, Any] = Depends(require_competitive_user),
     db_pool: ThreadedConnectionPool = Depends(get_db_pool),
 ) -> dict[str, Any]:
     try:
@@ -334,7 +336,7 @@ def private_dashboard(
 def private_ranking(
     request: Request,
     season_id: int | None = Query(None),
-    user: dict[str, Any] = Depends(require_web_user),
+    user: dict[str, Any] = Depends(require_competitive_user),
     db_pool: ThreadedConnectionPool = Depends(get_db_pool),
 ) -> dict[str, Any]:
     try:
@@ -452,6 +454,22 @@ def private_game_detail(
         handle_db_error(exc)
 
 
+@router.get("/private/players/{player_id}/card", dependencies=[Depends(require_web_user)])
+def player_card(
+    player_id: int,
+    season_id: int | None = Query(None),
+    db_pool: ThreadedConnectionPool = Depends(get_db_pool),
+) -> dict[str, Any]:
+    try:
+        return load_player_card_payload(db_pool, player_id, season_id=season_id)
+    except PlayerNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except (SeasonNotFoundError, NoSeasonError) as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    except psycopg2.Error as exc:
+        handle_db_error(exc)
+
+
 @router.get("/private/players/{player_id}/profile")
 def player_profile(
     player_id: int,
@@ -485,8 +503,6 @@ def player_profile(
             },
         )
         return profile
-    except PermissionError as exc:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
     except PlayerNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     except (SeasonNotFoundError, NoSeasonError) as exc:
@@ -535,7 +551,12 @@ def add_standard_game(
         message = game.to_live_game().encode()
         with GameService(db_pool, action_catalog=action_catalog) as games:
             game_id = games.add_game(message, registered_by_player_id=int(user["id"]))
-        return {"game_id": game_id, "encoded_message": message}
+            unlocked = games.last_unlocked_achievements
+        return {
+            "game_id": game_id,
+            "encoded_message": message,
+            "unlocked_achievements": unlocked,
+        }
     except (InvalidMessageError, SeasonNotFoundError, NoSeasonError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     except psycopg2.Error as exc:

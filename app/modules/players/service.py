@@ -129,14 +129,30 @@ class Service(BaseService[Repository]):
         starting_elo = get_starting_elos(self.repository, season_id, [player_id])[player_id]
         return rank, len(ranked_ids), starting_elo
 
+    def get_player_card(self, player_id: int, season_id: int | None = None) -> dict[str, Any]:
+        """Return who a player is and when they last played, in any season."""
+        player_meta = self.repository.get_player_profile_meta(player_id)
+        if player_meta is None:
+            raise NotFoundError("User not found")
+        return {
+            "player": {"id": player_meta["id"], "username": player_meta["username"]},
+            "season_id": get_selected_season(self.repository, season_id)["id"],
+            "last_game_at": self.repository.get_last_game_at(player_id),
+        }
+
     def get_player_profile(
         self,
         player_id: int,
         season_id: int | None = None,
+        *,
+        show_elo: bool = True,
     ) -> dict[str, Any]:
+        """Return one player's season. Without show_elo everybody looks non-competitive: no Elo, no rank."""
         player_meta = self.repository.get_player_profile_meta(player_id)
         if player_meta is None:
             raise NotFoundError("User not found")
+        if not show_elo:
+            player_meta = {**player_meta, "is_competitive": False}
 
         resolved_season_id = get_selected_season(self.repository, season_id)["id"]
         rank: int | None = None
@@ -433,6 +449,13 @@ class Service(BaseService[Repository]):
                         "game_id": game["game_id"],
                         "elo_after": elo_after,
                         "elo_delta": elo_delta,
+                        "side": game["side"],
+                        "initial_position": game["initial_position"],
+                        "player_score": game["player_score"],
+                        "opponent_score": game["opponent_score"],
+                        # Ids only, to keep a long season small: the names are in partners and opponents.
+                        "teammate_id": game["teammate"]["id"],
+                        "opponent_ids": list(game["opponents"]),
                     }
                 )
 

@@ -212,7 +212,7 @@ export function winDial(title, { games, rate, big = false }) {
 // RoleBar: how the time was split between defense and attack
 export function roleBar(defenseShare) {
   const defense = Math.round((defenseShare ?? 0.5) * 100);
-  return `<div class="rl"><p class="rl-n"><span>${pocketIcon("defense")}<b>${defense}%</b> in defense</span><span><b>${100 - defense}%</b> in attack${pocketIcon("attack")}</span></p>${splitBar("role", defense, 100 - defense)}</div>`;
+  return `<div class="rl"><p class="rl-n"><span>${pocketIcon("defense")}<b>${defense}%</b> in defense</span><span><b>${100 - defense}%</b> in attack${pocketIcon("attack")}</span></p>${splitBar("role", defense, 100 - defense)}<p class="rl-d">Time spent in each position</p></div>`;
 }
 
 const MAP_WEEKS = 13;

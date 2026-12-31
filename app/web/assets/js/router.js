@@ -197,6 +197,11 @@ export async function renderRoute(
       syncSubnavTabs("[data-stats-tab]", "data-stats-tab", own ? "me" : "");
       await loadProfile({ playerId: player, force });
       finalizeRoute(own ? "Profile" : state.profileData?.player?.username || "Player");
+    } else if (!state.me?.is_competitive) {
+      window.history.replaceState({}, "", "/stats/me");
+      toast("The leaderboard is for competitive players");
+      await renderRoute("/stats/me", { force, resetScroll });
+      return;
     } else {
       syncSubnavTabs("[data-stats-tab]", "data-stats-tab", "ranking");
       await loadRanking({ force });

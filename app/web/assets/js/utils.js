@@ -184,14 +184,19 @@ export function isMe(id) {
   return Boolean(state.me?.id && Number(id) === Number(state.me.id));
 }
 
-// Where a click on a player goes. Empty when the viewer can't open them: competitive players see each other's pages.
+// Where a click on a player goes. Empty for visitors, and for a player who left: the server calls them REDACTED.
 export function playerRoute(id, name) {
   if (isMe(id)) return "/stats/me";
-  return state.competitive.get(name) ? `/stats/player?player=${Number(id)}` : "";
+  return state.authenticated && Number(id) && name !== "REDACTED" ? `/stats/player?player=${Number(id)}` : "";
+}
+
+// Marks a name or a face of another player, so pointing at it opens their card (player-card.js).
+export function cardFor(id, name) {
+  return !isMe(id) && playerRoute(id, name) ? ` data-card="${Number(id)}"` : "";
 }
 
 // A player who stands on their own: a link to their page, or the same without a link.
 export function playerTag(id, name, attributes, content, tag = "span") {
   const route = playerRoute(id, name);
-  return route ? `<a ${attributes} href="${route}" data-route="${route}">${content}</a>` : `<${tag} ${attributes}>${content}</${tag}>`;
+  return route ? `<a ${attributes} href="${route}" data-route="${route}"${cardFor(id, name)}>${content}</a>` : `<${tag} ${attributes}>${content}</${tag}>`;
 }

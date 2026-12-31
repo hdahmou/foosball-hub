@@ -9,6 +9,7 @@ from psycopg2.extensions import connection
 from psycopg2.pool import ThreadedConnectionPool
 
 from app.db.pool import db_connection
+from app.modules.achievements.service import Service as AchievementService
 from app.modules.games.action_catalog import ActionCatalog
 from app.modules.games.service import Service as GameService
 from app.modules.players.service import Service as PlayerService
@@ -295,6 +296,28 @@ def load_games_page_payload(
     }
 
 
+def load_player_card_payload(
+    db_pool: ThreadedConnectionPool,
+    target_player_id: int,
+    *,
+    season_id: int | None,
+) -> dict[str, Any]:
+    with (
+        db_connection(db_pool) as conn,
+        PlayerService(conn=conn) as player_service,
+        AchievementService(conn=conn) as achievement_service,
+    ):
+        card = player_service.get_player_card(target_player_id, season_id=season_id)
+        card["achievements"] = achievement_service.get_unlocked(target_player_id, int(card["season_id"]))
+        return card
+
+
+def _games_together(people: dict[str, Any]) -> dict[str, Any]:
+    """The people of a profile with only the number of games, most games first."""
+    games = [{"player": row["player"], "match_count": row["match_count"]} for row in people["all"]]
+    return {"all": sorted(games, key=lambda row: (-row["match_count"], row["player"]["username"]))}
+
+
 def load_player_profile_payload(
     db_pool: ThreadedConnectionPool,
     target_player_id: int,
@@ -310,10 +333,18 @@ def load_player_profile_payload(
         PlayerService(conn=conn) as player_service,
         GameService(conn=conn, action_catalog=action_catalog) as game_service,
     ):
-        profile = player_service.get_player_profile(target_player_id, season_id=season_id)
-        both_competitive = user.get("is_competitive") and profile["player"].get("is_competitive")
-        if target_player_id != int(user["id"]) and not both_competitive:
-            raise PermissionError("Only competitive players can open each other's pages")
+        # Elo and rank are between competitive players: the others get everybody's page without them.
+        profile = player_service.get_player_profile(
+            target_player_id,
+            season_id=season_id,
+            show_elo=bool(user.get("is_competitive")),
+        )
+
+        # Who wins with whom is for competitive players, as in Duos. Everybody sees it on their own page.
+        profile["shows_wins"] = bool(user.get("is_competitive")) or target_player_id == int(user["id"])
+        if not profile["shows_wins"]:
+            profile["partners"] = _games_together(profile["partners"])
+            profile["opponents"] = _games_together(profile["opponents"])
 
         all_games = profile["games"]
         total_games = len(all_games)
@@ -341,6 +372,14 @@ def load_player_profile_payload(
             "offset": offset,
             "has_more": has_more,
         }
+        resolved_season_id = profile.get("season_id")
+        if resolved_season_id is not None:
+            profile["achievements"] = AchievementService(conn=conn).get_player_season_achievements(
+                target_player_id,
+                int(resolved_season_id),
+            )
+        else:
+            profile["achievements"] = []
         return profile
 
 

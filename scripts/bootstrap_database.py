@@ -10,6 +10,7 @@ import psycopg2
 from psycopg2.extensions import connection as PsycopgConnection
 
 from app.core.config import get_settings
+from app.modules.achievements.service import Service as AchievementService
 
 
 logger = logging.getLogger("bootstrap_database")
@@ -113,6 +114,13 @@ def _apply_migrations(conn: PsycopgConnection, migrations_dir: Path | None = Non
     return applied_now
 
 
+def _sync_achievements(conn: PsycopgConnection) -> int:
+    unlocked = AchievementService(conn=conn).backfill_all()
+    if unlocked:
+        logger.info("Synced achievements (%s newly unlocked)", unlocked)
+    return unlocked
+
+
 def _log_admin_state(conn: PsycopgConnection) -> bool:
     with conn.cursor() as cursor:
         cursor.execute("SELECT COUNT(*) FROM public.player WHERE is_active AND is_admin")
@@ -130,6 +138,7 @@ def main() -> int:
     try:
         _ensure_schema(conn)
         _apply_migrations(conn)
+        _sync_achievements(conn)
         _log_admin_state(conn)
         return 0
     except Exception:

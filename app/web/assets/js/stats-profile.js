@@ -1,4 +1,5 @@
 // Profile: one player's season.
+import { achievementIcon } from "./achievement-icons.js";
 import { request } from "./api.js";
 import { face } from "./avatars.js";
 import { $, escapeHtml } from "./dom.js";
@@ -7,12 +8,13 @@ import { gamesByDay } from "./game-row.js";
 import { pocketIcon } from "./icons.js";
 import { currentSeason, state } from "./state.js";
 import { pageError, pageLoading, toast } from "./ui.js";
-import { isMe, ordinal, playerTag, plural, roundedElo } from "./utils.js";
+import { formatRelativeDay, isMe, ordinal, playerTag, plural, roundedElo } from "./utils.js";
 import { daysPlayed, mountDaysPlayed, roleBar, winBar, winDial } from "./visuals.js";
 
 const PAGE_SIZE = 15;
-const MOST_PEOPLE = 6; // in the short lists of somebody who played little
+const MOST_PEOPLE = 6; // with more of them the lists of people scroll
 // With fewer games than this, everybody you played with is shown instead of the four cards.
+// Non-competitive players see the cards only on their own page, and of the others how often they played.
 const CARDS_FROM = 10;
 
 function profileUrl(playerId, offset) {
@@ -67,6 +69,15 @@ function toGame(game, player) {
   };
 }
 
+// The games behind the Elo curve, oldest first. They come with ids only, everybody's name is in the lists of people.
+function eloGames({ player, ranking, partners, opponents }) {
+  const people = new Map([...(partners?.all || []), ...(opponents?.all || [])].map((person) => [person.player.id, person.player]));
+  return (ranking.elo_series || []).map((entry) => ({
+    ...toGame({ ...entry, teammate: people.get(entry.teammate_id), opponents: (entry.opponent_ids || []).map((id) => people.get(id)).filter(Boolean) }, player),
+    elo_after: entry.elo_after,
+  }));
+}
+
 function shownSeason() {
   const id = Number(state.selectedStatsSeasonId);
   return id ? state.seasons.find((season) => Number(season.id) === id) : currentSeason();
@@ -79,6 +90,20 @@ function seasonBefore() {
 }
 
 /* ---------------------------------------------------------------- Parts */
+
+// The achievements this player has, as small signs. Point at one and a card says which, what for, when, and in which game.
+function earned(items = []) {
+  const signs = items
+    .filter((item) => item.unlocked)
+    .map((item) => {
+      const title = escapeHtml(item.title);
+      const meaning = item.clear_title || !item.description ? "" : `<p>${escapeHtml(item.description)}</p>`;
+      const day = item.unlocked_at ? `<span>${escapeHtml(formatRelativeDay(item.unlocked_at))}</span>` : "";
+      const game = item.one_game && item.game_id ? `<button type="button" class="tl" data-open-game="${Number(item.game_id)}">See the game</button>` : "";
+      return `<li><button type="button" class="aw-i" aria-label="${title}">${achievementIcon(item.icon)}</button><div class="aw-c"><div><b>${title}</b>${meaning}${day}${game}</div></div></li>`;
+    });
+  return signs.length ? `<ul class="aw" aria-label="Achievements">${signs.join("")}</ul>` : "";
+}
 
 function head(profile, { games, competitive }) {
   const { player, ranking = {}, record, goals } = profile;
@@ -94,8 +119,11 @@ function head(profile, { games, competitive }) {
   const [big, small] = competitive
     ? [`${elo} Elo`, peak > elo ? `Peaked at ${peak}` : "Highest so far"]
     : [plural(goals.total, "goal"), `Most in one game: ${goals.max_in_game}`];
-  return `<header class="me-h"><div class="me-w"${mine}>${picture}<div class="me-n">${name}<p>${under}</p></div><p class="me-b"><b>${big}</b>${small}</p></div>${roleBar(profile.metrics?.role_usage?.defense_share)}${daysPlayed(profile.daily_activity, shownSeason())}</header>`;
+  return `<header class="me-h"><div class="me-w"${mine}>${picture}<div class="me-n">${name}<p>${under}</p>${earned(profile.achievements)}</div><p class="me-b"><b>${big}</b>${small}</p></div>${roleBar(profile.metrics?.role_usage?.defense_share)}${daysPlayed(profile.daily_activity, shownSeason())}</header>`;
 }
+
+// The word shows where there is room next to the dial
+const roleName = (role, name) => `${pocketIcon(role, { label: name })}<span class="wm-t" aria-hidden="true">${name}</span>`;
 
 function gamesWon(profile, games) {
   const roles = profile.metrics?.role_performance?.by_role || [];
@@ -103,7 +131,7 @@ function gamesWon(profile, games) {
     const found = roles.find((entry) => entry.role === key);
     return { games: found?.games || 0, rate: found?.win_rate || 0 };
   };
-  return `<section class="me-g"><h2>Games won</h2><div class="wm">${winDial("Overall", { games, rate: profile.record.wins / games, big: true })}${winDial(pocketIcon("defense", { label: "Defense" }), role("defense"))}${winDial(pocketIcon("attack", { label: "Attack" }), role("attack"))}</div></section>`;
+  return `<section class="me-g"><h2>Games won</h2><div class="wm">${winDial("Overall", { games, rate: profile.record.wins / games, big: true })}${winDial(roleName("defense", "Defense"), role("defense"))}${winDial(roleName("attack", "Attack"), role("attack"))}</div></section>`;
 }
 
 function personBox(person, className, size, content) {
@@ -142,12 +170,12 @@ function peopleCards(profile) {
     .join("")}</div>`;
 }
 
-function peopleTiles(title, people = []) {
+// wins: with the results, or only with the number of games (see shows_wins)
+function peopleTiles(title, people = [], { wins, three }) {
   const tiles = people
-    .slice(0, MOST_PEOPLE)
-    .map((person) => personBox(person, "pt", "xl", (picture, name) => `${picture}${name}<span>${score(person)}</span>`))
+    .map((person) => personBox(person, "pt", "xl", (picture, name) => `${picture}${name}<span>${wins ? score(person) : plural(person.match_count, "game")}</span>`))
     .join("");
-  return `<section class="me-t"><h2>${title}</h2><div class="pp">${tiles}</div></section>`;
+  return `<section class="me-t"><h2>${title}</h2><div class="pp"${people.length > MOST_PEOPLE ? ` data-many="yes"` : ""}${three ? ` data-row="three"` : ""}>${tiles}</div></section>`;
 }
 
 function noGames(player) {
@@ -185,10 +213,13 @@ function renderProfile(root = $("#statsContent")) {
     return;
   }
 
-  const cards = games >= CARDS_FROM;
+  const wins = Boolean(profile.shows_wins);
+  // "72 games" is short enough for three players per row, "2 wins, 1 loss" is not. Both boxes do the same.
+  const three = !wins && [profile.partners, profile.opponents].some((people) => people?.all?.length > MOST_PEOPLE);
+  const cards = wins && games >= CARDS_FROM;
   const people = cards
     ? `<section class="me-c"><h2${competitive ? ` class="only-ph"` : ""}>Partners and opponents</h2>${peopleCards(profile)}</section>`
-    : `${peopleTiles("Played with", profile.partners?.all)}${peopleTiles("Played against", profile.opponents?.all)}`;
+    : `${peopleTiles("Played with", profile.partners?.all, { wins, three })}${peopleTiles("Played against", profile.opponents?.all, { wins, three })}`;
   const elo = competitive ? `<section class="me-e"><h2>Elo</h2><div data-elo-curve></div></section>` : "";
 
   root.innerHTML = `<div class="wrap me" data-view="${competitive ? "competitive" : "non-competitive"}" data-people="${cards ? "cards" : "tiles"}">
@@ -201,7 +232,7 @@ function renderProfile(root = $("#statsContent")) {
   </div>`;
 
   mountDaysPlayed(root.querySelector(".me"));
-  if (competitive) mountEloCurve(root.querySelector("[data-elo-curve]"), profile.ranking.elo_series || [], profile.ranking.starting_elo ?? 1000);
+  if (competitive) mountEloCurve(root.querySelector("[data-elo-curve]"), eloGames(profile), profile.ranking.starting_elo ?? 1000);
 
   const button = root.querySelector("[data-more]");
   button.addEventListener("click", async () => {

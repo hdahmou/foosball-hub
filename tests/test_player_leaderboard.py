@@ -1,4 +1,5 @@
 import unittest
+from datetime import UTC, datetime
 from unittest.mock import Mock, patch
 
 from app.modules.players.repository import Repository
@@ -39,6 +40,38 @@ class PlayerLeaderboardTests(unittest.TestCase):
         self.assertEqual(service.get_player_current_elo(1), 1195)
         repository.get_peak_elos.assert_called_with(6, [1])
         repository.get_latest_season.assert_not_called()
+
+    def test_profile_without_elo_is_the_same_as_for_a_non_competitive_player(self):
+        def profile(is_competitive, **options):
+            service = Service.__new__(Service)
+            repository = service.repository = Mock(spec=Repository)
+            repository.get_season_for_date.return_value = {"id": 7}
+            repository.list_seasons.return_value = [{"id": 7}]
+            repository.get_player_profile_meta.return_value = {
+                "id": 1, "username": "Alice", "is_competitive": is_competitive,
+            }
+            repository.get_players_elo.return_value = [{"player_id": 1, "username": "Alice", "elo_score": 1189.0}]
+            repository.get_latest_elos.return_value = {1: 1189.0}
+            repository.get_peak_elos.return_value = {}
+            repository.list_player_profile_rows.return_value = [
+                {
+                    "game_id": 5, "start_time": datetime(2026, 12, 22, 11, 20, tzinfo=UTC), "game_type": "free",
+                    "duration_seconds": 300, "side": "red", "initial_position": "attack", "elo_score": 1189.0,
+                    "player_score": 10, "opponent_score": 5, "teammate_id": 2, "teammate_username": "Bob",
+                    "teammate_is_active": True, "opponent_id": opponent, "opponent_username": f"P{opponent}",
+                    "opponent_is_active": True,
+                }
+                for opponent in (3, 4)
+            ]
+            repository.list_player_profile_swap_rows.return_value = []
+            repository.list_player_goal_counts.return_value = {5: 4}
+            return service.get_player_profile(1, **options)
+
+        hidden = profile(True, show_elo=False)
+        self.assertEqual(hidden, profile(False))
+        self.assertEqual(hidden["record"], {"wins": 1, "losses": 0})
+        self.assertIsNone(hidden["ranking"]["elo"])
+        self.assertEqual(profile(True)["ranking"]["elo"], 1189.0)
 
     def test_explicit_leaderboard_uses_requested_season(self):
         service = Service.__new__(Service)

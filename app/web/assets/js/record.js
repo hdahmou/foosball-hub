@@ -878,6 +878,19 @@ async function saveGame() {
     });
     track("record.save_success", { game_id: saved.game_id });
 
+    if (Array.isArray(saved.unlocked_achievements) && saved.unlocked_achievements.length) {
+      const byPlayer = new Map();
+      saved.unlocked_achievements.forEach((item) => {
+        const who = isMe(item.player_id) ? "You" : item.username || "Player";
+        const titles = byPlayer.get(who) || [];
+        titles.push(item.title);
+        byPlayer.set(who, titles);
+      });
+      byPlayer.forEach((titles, who) => {
+        toast(`${who} unlocked ${titles.join(", ")}!`, "ach", 5500);
+      });
+    }
+
     // Next game: the same four, on the other sides. The automatic switch goes with its team.
     state.recordSetup.blue_attack = game.initial.red_attack;
     state.recordSetup.blue_defense = game.initial.red_defense;

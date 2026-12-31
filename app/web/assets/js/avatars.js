@@ -75,12 +75,12 @@ function waitForLibrary() {
 // Face: a player's pattern. It always stands next to the name, so screen readers skip it.
 // Competitive players see a ring around every face: yellow for a competitive player, light gray
 // for a non-competitive one, light blue around their own.
-export function face(name, { size = "", me = false } = {}) {
+export function face(name, { size = "", me = false, attributes = "" } = {}) {
   const competitive = state.competitive.get(name);
   const own = me || (competitive && name === state.me?.username);
   const known = !own && competitive !== undefined;
   const seed = `foosball:${String(name || "unknown").trim().toLowerCase()}`;
   const inner = pattern(seed);
   if (!inner) waitForLibrary();
-  return `<svg class="fc"${size ? ` data-size="${size}"` : ""}${own ? ` data-me="yes"` : known ? ` data-competitive="${competitive ? "yes" : "no"}"` : ""}${inner ? "" : ` data-avatar-seed="${escapeHtml(seed)}"`} viewBox="0 0 96 96" width="96" height="96" aria-hidden="true">${known ? `<title>${competitive ? "Competitive" : "Non-competitive"}</title>` : ""}${inner || ""}</svg>`;
+  return `<svg class="fc"${size ? ` data-size="${size}"` : ""}${own ? ` data-me="yes"` : known ? ` data-competitive="${competitive ? "yes" : "no"}"` : ""}${inner ? "" : ` data-avatar-seed="${escapeHtml(seed)}"`} viewBox="0 0 96 96" width="96" height="96" aria-hidden="true"${attributes}>${known ? `<title>${competitive ? "Competitive" : "Non-competitive"}</title>` : ""}${inner || ""}</svg>`;
 }

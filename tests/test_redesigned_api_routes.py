@@ -360,6 +360,13 @@ class PlayerProfileEnhancementsTests(unittest.TestCase):
         self.assertEqual(profile["ranking"]["peak_elo"], 1060.0)
         self.assertEqual(len(profile["ranking"]["elo_series"]), 12)
         self.assertEqual(profile["ranking"]["elo_series"][0]["elo_delta"], 5.0)
+        # Every step of the Elo chart shows its game. The names come from the lists of people.
+        newest = profile["ranking"]["elo_series"][-1]
+        self.assertEqual((newest["side"], newest["initial_position"]), ("red", "attack"))
+        self.assertEqual((newest["player_score"], newest["opponent_score"]), (6, 10))
+        self.assertEqual((newest["teammate_id"], newest["opponent_ids"]), (3, [4]))
+        self.assertLessEqual({3}, {person["player"]["id"] for person in profile["partners"]["all"]})
+        self.assertLessEqual({4}, {person["player"]["id"] for person in profile["opponents"]["all"]})
         self.assertEqual(profile["goals"]["max_in_game"], 5)
         self.assertEqual(profile["goals"]["total"], sum(goal_counts.values()))
         self.assertEqual(profile["partners"]["min_games_required"], 5)
@@ -415,6 +422,19 @@ class NewRoutesHttpTests(unittest.TestCase):
             self.assertEqual(loader.call_args.kwargs["player_ids"], [1, 2])
             self.assertEqual(loader.call_args.kwargs["limit"], 10)
             self.assertEqual(loader.call_args.kwargs["offset"], 5)
+
+    def test_leaderboard_is_only_for_competitive_players(self):
+        self.user["is_competitive"] = False
+        with (
+            patch("app.web_ui.router.load_ranking_payload") as ranking,
+            patch("app.web_ui.router.load_private_dashboard") as dashboard,
+            patch("app.web_ui.router.load_duos_payload", return_value={}),
+        ):
+            self.assertEqual(self.client.get("/web/private/ranking").status_code, 403)
+            self.assertEqual(self.client.get("/web/private/dashboard").status_code, 403)
+            self.assertEqual(self.client.get("/web/private/duos").status_code, 200)
+        ranking.assert_not_called()
+        dashboard.assert_not_called()
 
     def test_admin_create_player_generates_one_time_password_when_omitted(self):
         with (

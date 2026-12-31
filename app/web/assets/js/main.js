@@ -1,6 +1,7 @@
 import { loadActionTypes } from "./actions.js";
 import { $, closeModal } from "./dom.js";
 import { closeGameModal, openGameModal } from "./game-modal.js";
+import { initPlayerCards } from "./player-card.js";
 import { setRecordLoginHandler } from "./record.js";
 import { navigate, refreshCurrentPage, renderRoute, routeFromLocation } from "./router.js";
 import {
@@ -127,6 +128,7 @@ function bindGlobalEvents() {
 
 export async function init() {
   bindGlobalEvents();
+  initPlayerCards();
   initializeTelemetry();
   await loadActionTypes().catch(() => {});
   await renderRoute(routeFromLocation(), { force: true });

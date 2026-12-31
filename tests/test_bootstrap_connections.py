@@ -118,25 +118,54 @@ class BootstrapConnectionTests(unittest.TestCase):
         self.assert_one_checkout()
         self.assertEqual(result["bootstrap"]["me"]["user"]["current_elo"], 1000.0)
 
-    def test_only_competitive_players_open_each_others_pages(self):
-        def opens(viewer_competitive, target_competitive, target=8):
-            profile = {"player": {"id": target, "is_competitive": target_competitive}, "games": []}
+    def test_everybody_opens_profiles_but_only_competitive_players_get_elo(self):
+        profile = {"player": {"id": 8}, "games": [], "partners": {"all": []}, "opponents": {"all": []}}
+        for competitive in (True, False):
             with (
-                patch.object(PlayerService, "get_player_profile", return_value=profile),
+                self.subTest(viewer_is_competitive=competitive),
+                patch.object(PlayerService, "get_player_profile", return_value=dict(profile)) as get_profile,
                 patch.object(GameService, "get_scoring_actions_by_game_ids", return_value={}),
             ):
-                try:
-                    user = {**self.user, "is_competitive": viewer_competitive}
-                    load_player_profile_payload(self.pool, target, user=user, season_id=None, action_catalog=None)
-                except PermissionError:
-                    return False
-            return True
+                user = {**self.user, "is_competitive": competitive}
+                load_player_profile_payload(self.pool, 8, user=user, season_id=None, action_catalog=None)
+                get_profile.assert_called_once_with(8, season_id=None, show_elo=competitive)
 
-        self.assertTrue(opens(True, True))
-        self.assertFalse(opens(True, False))
-        self.assertFalse(opens(False, True))
-        self.assertFalse(opens(False, False))
-        self.assertTrue(opens(False, False, target=7), "your own page always opens")
+    def test_who_wins_with_whom_is_for_competitive_players_and_on_the_own_page(self):
+        def row(player_id, name, games, wins):
+            return {
+                "player": {"id": player_id, "username": name},
+                "match_count": games, "wins": wins, "losses": games - wins, "win_rate": wins / games,
+            }
+
+        people = {
+            "min_games_required": 5,
+            "most_played": row(3, "Toan", 9, 8), "best": row(3, "Toan", 9, 8), "worst": row(4, "Bob", 9, 1),
+            "all": [row(3, "Toan", 9, 8), row(4, "Bob", 9, 1), row(5, "Ana", 2, 1)],
+        }
+        own_id = self.user["id"]
+        for competitive, target, shown in ((True, 99, True), (False, own_id, True), (False, 99, False)):
+            with (
+                self.subTest(viewer_is_competitive=competitive, own_page=target == own_id),
+                patch.object(
+                    PlayerService,
+                    "get_player_profile",
+                    return_value={"player": {"id": target}, "games": [], "partners": people, "opponents": people},
+                ),
+                patch.object(GameService, "get_scoring_actions_by_game_ids", return_value={}),
+            ):
+                user = {**self.user, "is_competitive": competitive}
+                sent = load_player_profile_payload(self.pool, target, user=user, season_id=None, action_catalog=None)
+                self.assertEqual(sent["shows_wins"], shown)
+                for block in ("partners", "opponents"):
+                    if shown:
+                        self.assertEqual(sent[block], people)
+                    else:
+                        # Same number of games: by name, so the order does not tell who wins more.
+                        self.assertEqual(sent[block], {"all": [
+                            {"player": {"id": 4, "username": "Bob"}, "match_count": 9},
+                            {"player": {"id": 3, "username": "Toan"}, "match_count": 9},
+                            {"player": {"id": 5, "username": "Ana"}, "match_count": 2},
+                        ]})
 
 
 if __name__ == "__main__":

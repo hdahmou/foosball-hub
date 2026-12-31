@@ -23,6 +23,7 @@ export const state = {
   ],
   seasons: [],
   selectedStatsSeasonId: "",
+  playerCards: new Map(), // what the hover card of a player shows
   contactEmail: "",
 
   // Action catalog
@@ -89,6 +90,7 @@ export function setLeaguesFromMap(map) {
 }
 
 export function invalidateData() {
+  state.playerCards = new Map();
   state.homePayload = null;
   state.rankingData = null;
   state.duosData = null;
