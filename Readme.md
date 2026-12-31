@@ -1,102 +1,51 @@
 # Foosball Hub
 
-Dockerized FastAPI app with PostgreSQL persistence.
+A self-hosted web app for tracking 2v2 foosball games at work or in a club. Record games live from your phone, follow seasonal Elo rankings, check duo stats, and unlock achievements.
 
-Python dependencies are managed with `uv` through:
+![Home screen](docs/screenshots/home.png)
 
-```text
-pyproject.toml
-uv.lock
-```
+## What's in it
 
-## Deploy
+| Record a game | Leaderboard |
+| --- | --- |
+| ![Live recorder](docs/screenshots/record.png) | ![Leaderboard](docs/screenshots/leaderboard.png) |
+| Tap a player to score, long-press for special shots (gamelle, lob, own goal), swap positions, undo mistakes, or auto-balance teams. | Seasonal 2v2 Elo with five leagues (Wooden to Gold) and rank history over time. |
 
-Create the local environment file, review secrets, then start the stack:
+| Profile & achievements | Duos & records |
+| --- | --- |
+| ![Player profile](docs/screenshots/profile.png) | ![Duos and records](docs/screenshots/duos.png) |
+| Elo curve, attack/defense win rates, activity calendar, best partners, toughest opponents, and seasonal badges. | Win/loss matrix for every pair, longest streaks, biggest comebacks, and fastest/longest games. |
+
+Built with Python (FastAPI), PostgreSQL, vanilla JS + Vite, Tailwind CSS, and Docker Compose.
+
+## Running it
+
+Create `.env` from the example, set a `COOKIE_SECRET_KEY` (at least 32 bytes) and an `ADMIN_TOKEN`, then start it up:
 
 ```shell
 cp .env.example .env
 docker compose up --build -d
 ```
 
-Open the app:
+Open `http://127.0.0.1:5000/`. On an empty database, the app creates the tables and shows a setup screen where you use `ADMIN_TOKEN` to create the first admin account. Postgres data lives in `runtime/postgres/`.
 
-```text
-http://127.0.0.1:5000/
-```
-
-The stack starts:
-
-- `db`: PostgreSQL
-- `app`: FastAPI web app
-
-PostgreSQL persists data on the host in:
-
-```text
-runtime/postgres/
-```
-
-If the DB container is deleted and recreated, the new container reuses that same directory. Data is lost only if `runtime/postgres/` is deleted or the volume path is changed.
-
-## Develop
-
-Same stack and database, with live reload:
+For local development with live reload:
 
 ```shell
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build -d
 ```
 
-## First-Run Setup (Fresh Database)
+## Backups
 
-When `runtime/postgres/` is empty, the app initializes the database schema and lookup rows (`game_type`, `action_type`) from `database/sql_db_creation.sql` and applies any pending SQL files in `database/migrations/`.
-
-If no active admin exists yet, opening `http://127.0.0.1:5000/` shows an **Initial Setup** screen protected by `ADMIN_TOKEN` (from `.env`) to create the first admin account. Once the first admin is created, setup locks permanently and you can create Season 1 and players from `/admin`.
-
-## Back Up The Running Database
-
-Create a live compressed backup from the host shell without exposing PostgreSQL outside Docker:
+Take a compressed backup:
 
 ```shell
 mkdir -p backups
 docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' | gzip > "backups/foosball-$(date +%Y-%m-%d_%H-%M-%S).sql.gz"
 ```
 
-## Restore A Backup
-
-Use the helper script to restore any `.sql` or `.sql.gz` dump cleanly into the Docker database (stops `app`, resets `public`, loads the dump, and restarts `app` so pending migrations run automatically):
+Restore a `.sql` or `.sql.gz` backup:
 
 ```shell
 ./scripts/restore_backup.sh backups/foosball-YYYY-MM-DD_HH-MM-SS.sql.gz
-```
-
-## Useful Commands
-
-Install or refresh the local Python environment:
-
-```shell
-uv sync
-```
-
-Run the Python tests locally:
-
-```shell
-uv run python -m unittest discover -s tests
-```
-
-View service status:
-
-```shell
-docker compose ps
-```
-
-View logs:
-
-```shell
-docker compose logs -f app
-docker compose logs -f db
-```
-
-Stop the stack:
-
-```shell
-docker compose down
 ```

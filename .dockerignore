@@ -10,5 +10,6 @@ backups
 node_modules
 runtime/postgres
 database/bootstrap_data.sql
+docs
 mockups
 *.zip
