@@ -1640,6 +1640,15 @@ a.el-p:hover .fc { filter: brightness(1.15); }
   .gwin .gw-r[data-at="blue-defense"] { margin-left: calc(var(--f) / 2 - var(--b) / 1.5); }
   .gwin .gw-r[data-at="red-defense"] { margin-left: calc(var(--f) / -2 - var(--b) / 3); }
 }
+/* ReplayCover: the game shows through, so you see what will play. Its own small play button waits until the cover is gone. */
+.gw:has(.gw-cover) .gw-c { opacity: 0; }
+.gw-cover { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; width: 100%; padding: 1rem; border-radius: var(--radius-lg); background: radial-gradient(closest-side, color-mix(in srgb, var(--color-ground) 88%, transparent), color-mix(in srgb, var(--color-ground) 66%, transparent)); backdrop-filter: blur(3px); text-align: center; }
+.gw-cover:focus-visible { outline-offset: -0.25rem; }
+.gw-cover .play { width: 5.5rem; height: 5.5rem; }
+.gw-cover .play svg { width: 2.875rem; height: 2.875rem; }
+.gw-cover:hover .play { background: var(--color-accent-hi); }
+.gw-cover b { font: 600 1.625rem/1.2 var(--font-display); }
+
 /* On the page itself (signed-out Home): no window around it. */
 .gw[data-in="page"] { grid-template-rows: minmax(0, 1fr); height: 100%; min-height: 0; max-height: none; padding: 0; border: 0; border-radius: 0; background: none; }
 /* On a computer the table is as big as the height allows, up to half the width, and the score takes what is over.

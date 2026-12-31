@@ -267,5 +267,5 @@ function renderGuest(root, publicStats) {
         : noGames()
     }`;
 
-  if (games && replay) stopReplay = mountGame($("#homeReplay", root), replayWithStandIns(replay), { repeat: true });
+  if (games && replay) stopReplay = mountGame($("#homeReplay", root), replayWithStandIns(replay), { cover: "Watch the replay" });
 }

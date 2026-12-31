@@ -15,7 +15,6 @@ const KINDS = {
 };
 const STEP = 3400; // between two goals
 const SWITCH = 2100; // from a goal to the switch after it
-const PAUSE = 3000; // on the final score, before it starts again
 const ROW = 38; // the lowest a row of the list gets
 
 let fast = false; // double speed, kept for the next game
@@ -125,11 +124,16 @@ function eloChanges(summary, start) {
   return `<div class="el"><h3>Elo changes</h3>${cells}</div>`;
 }
 
+// ReplayCover: lies over the game like the first picture of a video, until you press play.
+function replayCover(title) {
+  return `<button class="gw-cover" type="button"><span class="play">${ICONS.play}</span><b>${escapeHtml(title)}</b></button>`;
+}
+
 /* ---------------------------------------------------------------- View */
 
-// header: what stands above the game. repeat: starts by itself and plays over and over.
+// header: what stands above the game. cover: a title that lies on top of the game until you press play.
 // Returns a function that stops the replay.
-export function mountGame(panel, detail, { header = "", repeat = false } = {}) {
+export function mountGame(panel, detail, { header = "", cover = "" } = {}) {
   const summary = detail.summary || {};
   const start = startPositions(summary);
   const goals = goalsOf(detail, start);
@@ -138,7 +142,7 @@ export function mountGame(panel, detail, { header = "", repeat = false } = {}) {
 
   panel.innerHTML = `<article class="gw"${header ? "" : ` data-in="page"`}${elo ? "" : ` data-elo="no"`}${goals.length ? "" : ` data-goals="no"`}>${header}
     <div class="gw-m"><div class="gw-k">${digits(summary.blue_score ?? 0, "blue")}${goals.length ? `<div class="gw-c"><button class="play" type="button"></button><button class="gw-f" type="button" aria-label="Double speed">2×</button></div>` : "<span></span>"}${digits(summary.red_score ?? 0, "red")}</div>
-    ${strip(start, "red")}${foosballTable()}${strip(start, "blue")}${elo}</div>${goals.length ? goalList(goals) : ""}</article>`;
+    ${strip(start, "red")}${foosballTable()}${strip(start, "blue")}${elo}</div>${goals.length ? goalList(goals) : ""}${cover && goals.length ? replayCover(cover) : ""}</article>`;
 
   const table = $(".tbl", panel);
   const button = $(".play", panel);
@@ -211,8 +215,7 @@ export function mountGame(panel, detail, { header = "", repeat = false } = {}) {
 
   const next = () => {
     if (at >= last) {
-      if (repeat) timer = window.setTimeout(play, PAUSE);
-      else stop();
+      stop();
       return;
     }
     show(at + 1);
@@ -231,6 +234,17 @@ export function mountGame(panel, detail, { header = "", repeat = false } = {}) {
   };
 
   button?.addEventListener("click", () => (playing ? stop() : play()));
+
+  // Under the cover nothing can be clicked or reached with Tab.
+  const lid = $(".gw-cover", panel);
+  const under = lid ? panel.querySelectorAll(".gw-m, .ac") : [];
+  under.forEach((part) => (part.inert = true));
+  lid?.addEventListener("click", () => {
+    under.forEach((part) => (part.inert = false));
+    lid.remove();
+    play();
+    button.focus({ preventScroll: true });
+  });
 
   const showSpeed = () => {
     speed?.setAttribute("aria-pressed", String(fast));
@@ -277,7 +291,6 @@ export function mountGame(panel, detail, { header = "", repeat = false } = {}) {
   showSpeed();
   fit();
   show(last, { shot: false, smooth: false });
-  if (repeat && goals.length && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) play();
 
   return () => {
     window.clearTimeout(timer);
