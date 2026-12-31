@@ -13,6 +13,8 @@ export default defineConfig({
   server: {
     host: "0.0.0.0",
     port: 5173,
+    // Tailwind rewrites styles.css while Vite watches it: read it only when it is complete.
+    watch: { awaitWriteFinish: { stabilityThreshold: 100, pollInterval: 20 } },
     proxy: {
       "/admin/api": backendTarget,
       "/health": backendTarget,
