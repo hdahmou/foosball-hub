@@ -21,7 +21,9 @@ from app.modules.logs.service import Service as LogService, log_server_event
 from app.modules.players.errors import (
     AuthenticationError,
     CompetitiveCooldownError,
+    DuplicateUsernameError,
     NotFoundError as PlayerNotFoundError,
+    SetupAlreadyCompletedError,
     ValidationError,
 )
 from app.modules.players.service import Service as PlayerService
@@ -50,6 +52,7 @@ from app.web_ui.schemas import (
     WebCompetitiveRequest,
     WebLoginRequest,
     WebPasswordRequest,
+    WebSetupRequest,
 )
 from app.web_ui.security import (
     clear_session_cookie,
@@ -82,6 +85,44 @@ def me(
             return account_payload(conn, user, available_at)
     except psycopg2.Error as exc:
         handle_db_error(exc)
+
+
+@router.post("/setup", status_code=status.HTTP_201_CREATED)
+def initial_setup(
+    setup_data: WebSetupRequest,
+    response: Response,
+    request: Request,
+    settings: Settings = Depends(get_settings),
+    db_pool: ThreadedConnectionPool = Depends(get_db_pool),
+) -> dict[str, Any]:
+    authorized = settings.is_valid_admin_token(setup_data.admin_token)
+    try:
+        with db_connection(db_pool) as conn, PlayerService(conn=conn) as players:
+            user = players.create_initial_admin(
+                username=setup_data.username,
+                password=setup_data.password,
+                authorized=authorized,
+            )
+            payload = session_payload(conn=conn, user=user)
+    except SetupAlreadyCompletedError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    except AuthenticationError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
+    except DuplicateUsernameError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    except ValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    except psycopg2.Error as exc:
+        handle_db_error(exc)
+
+    set_session_cookie(request, response, player_id=int(user["id"]), secret=settings.cookie_secret_key)
+    log_server_event(
+        db_pool=db_pool,
+        request=request,
+        user=user,
+        name="audit.initial_setup_complete",
+    )
+    return payload
 
 
 @router.post("/login")

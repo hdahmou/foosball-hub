@@ -11,6 +11,7 @@ export let IMPACTS = {};
 export const state = {
   route: "/",
   authenticated: false,
+  needsSetup: false,
   me: null,
   competitive: new Map(), // yes or no for every player by name; empty when the viewer isn't competitive
   eloLeagues: [

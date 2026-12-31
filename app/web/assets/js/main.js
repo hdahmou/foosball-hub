@@ -6,6 +6,7 @@ import { navigate, refreshCurrentPage, renderRoute, routeFromLocation } from "./
 import {
   closeAccountMenu,
   handleLoginSubmit,
+  handleSetupSubmit,
   handleSignOut,
   openAskAccount,
   openLogin,
@@ -13,6 +14,7 @@ import {
 } from "./session.js";
 import { invalidateStatsCaches, state } from "./state.js";
 import { initializeTelemetry } from "./telemetry.js";
+import { toast } from "./ui.js";
 
 const SITE_MAP_TARGET = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
 
@@ -98,6 +100,14 @@ function bindGlobalEvents() {
 
   $("#loginForm")?.addEventListener("submit", (event) =>
     handleLoginSubmit(event, { onAfterAuth: refreshCurrentPage })
+  );
+  $("#setupForm")?.addEventListener("submit", (event) =>
+    handleSetupSubmit(event, {
+      onAfterSetup: () => {
+        toast("Admin account created.", "info", 2600);
+        return navigate("/admin/seasons");
+      },
+    })
   );
   $("#menuSignOutBtn")?.addEventListener("click", () =>
     handleSignOut({ onAfterSignOut: () => navigate("/") })

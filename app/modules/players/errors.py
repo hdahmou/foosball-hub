@@ -25,3 +25,7 @@ class DuplicateUsernameError(Error):
 
 class AuthenticationError(Error):
     """Raised when a credential check fails."""
+
+
+class SetupAlreadyCompletedError(Error):
+    """Raised when initial admin setup has already been completed."""

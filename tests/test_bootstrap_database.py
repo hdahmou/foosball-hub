@@ -51,19 +51,46 @@ class BootstrapMigrationsTests(unittest.TestCase):
         ):
             self.assertIn(f"CREATE INDEX IF NOT EXISTS {index_name}", migration)
 
-    def test_main_runs_restore_migrations_and_admin_check_in_order(self):
+    def test_ensure_schema_loads_only_schema_sql_when_tables_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            schema = Path(tmp) / "schema.sql"
+            schema.write_text("CREATE TABLE public.player (id int);\n\\echo ignored\n", encoding="utf-8")
+
+            conn = _fake_conn()
+            cursor = conn.cursor.return_value.__enter__.return_value
+            cursor.fetchone.return_value = (False,)
+
+            with patch.dict("os.environ", {"SCHEMA_SQL": str(schema)}):
+                bootstrap_database._ensure_schema(conn)
+
+        executed = [args[0] for args, _ in cursor.execute.call_args_list]
+        self.assertTrue(any("CREATE TABLE public.player (id int);" in sql for sql in executed))
+        self.assertFalse(any("\\echo" in sql for sql in executed))
+        conn.commit.assert_called_once_with()
+
+    def test_log_admin_state_allows_zero_admins_for_first_run_setup(self):
+        conn = _fake_conn()
+        cursor = conn.cursor.return_value.__enter__.return_value
+
+        cursor.fetchone.return_value = (0,)
+        self.assertFalse(bootstrap_database._log_admin_state(conn))
+
+        cursor.fetchone.return_value = (1,)
+        self.assertTrue(bootstrap_database._log_admin_state(conn))
+
+    def test_main_runs_schema_migrations_and_admin_log_in_order(self):
         events: list[str] = []
         conn = MagicMock()
         with (
             patch.object(bootstrap_database, "_connect_with_retries", return_value=conn),
-            patch.object(bootstrap_database, "_restore_bootstrap_data", side_effect=lambda _: events.append("restore")),
+            patch.object(bootstrap_database, "_ensure_schema", side_effect=lambda _: events.append("schema")),
             patch.object(bootstrap_database, "_apply_migrations", side_effect=lambda _: events.append("migrate")),
-            patch.object(bootstrap_database, "_assert_active_admin_exists", side_effect=lambda _: events.append("admin")),
+            patch.object(bootstrap_database, "_log_admin_state", side_effect=lambda _: events.append("admin")),
         ):
             exit_code = bootstrap_database.main()
 
         self.assertEqual(exit_code, 0)
-        self.assertEqual(events, ["restore", "migrate", "admin"])
+        self.assertEqual(events, ["schema", "migrate", "admin"])
         conn.close.assert_called_once_with()
 
 

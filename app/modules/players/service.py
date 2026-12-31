@@ -23,6 +23,7 @@ from app.modules.players.errors import (
     CompetitiveCooldownError,
     DuplicateUsernameError,
     NotFoundError,
+    SetupAlreadyCompletedError,
     ValidationError,
 )
 from app.modules.players.repository import Repository
@@ -46,6 +47,47 @@ class Service(BaseService[Repository]):
         conn: connection | None = None,
     ) -> None:
         self.repository = Repository(db_pool, conn=conn)
+
+    def has_active_admin(self) -> bool:
+        return self.repository.count_active_admins() > 0
+
+    def create_initial_admin(
+        self,
+        *,
+        username: str,
+        password: str,
+        authorized: bool = True,
+    ) -> dict[str, Any]:
+        cleaned_username = username.strip()
+        if not cleaned_username:
+            raise ValidationError("Username cannot be empty")
+        self._validate_new_password(password)
+
+        try:
+            self.repository.acquire_setup_lock()
+            if self.repository.count_active_admins() > 0:
+                raise SetupAlreadyCompletedError("Initial setup has already been completed")
+            if not authorized:
+                raise AuthenticationError("Invalid admin token")
+            if self.repository.get_player_id_by_username(cleaned_username) is not None:
+                raise DuplicateUsernameError("Username already exists")
+
+            player_id = self.repository.create_player(
+                username=cleaned_username,
+                is_competitive=False,
+                password_hash=hash_password(password),
+                is_admin=True,
+            )
+            self.repository.commit()
+            return {
+                "id": int(player_id),
+                "username": cleaned_username,
+                "is_competitive": False,
+                "is_admin": True,
+            }
+        except Exception:
+            self.repository.rollback()
+            raise
 
     def get_players(self) -> list[dict[str, Any]]:
         return self.repository.get_players()

@@ -138,6 +138,20 @@ export async function renderRoute(
     window.scrollTo({ top: 0, left: 0, behavior: "auto" });
   }
 
+  let preloadedHome = false;
+  if (route !== "/elo" && route !== "/terms") {
+    if (!state.homePayload && !state.authenticated) {
+      await loadHome({ force: false, onSession: applySession }).catch(() => {});
+      preloadedHome = Boolean(state.homePayload);
+    }
+    if (state.needsSetup) {
+      $("#setupPage")?.classList.remove("hidden");
+      finalizeRoute("Initial setup");
+      $("#setupAdminToken")?.focus({ preventScroll: true });
+      return;
+    }
+  }
+
   if (route === "/record") {
     $("#recordPage")?.classList.remove("hidden");
     await loadRecord({ force, onSession: applySession });
@@ -235,7 +249,7 @@ export async function renderRoute(
   }
 
   $("#homePage")?.classList.remove("hidden");
-  await loadHome({ force: true, onSession: applySession });
+  await loadHome({ force: !preloadedHome, onSession: applySession });
   finalizeRoute("Home");
 }
 

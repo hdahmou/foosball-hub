@@ -32,9 +32,6 @@ services:
       ADMIN_TOKEN: ${ADMIN_TOKEN:?ADMIN_TOKEN is required}
       CONTACT_EMAIL: ${CONTACT_EMAIL:-hicham.dahmou@isc.cnrs.fr}
       SCHEMA_SQL: /app/database/sql_db_creation.sql
-      BOOTSTRAP_DATA_SQL: /app/database/bootstrap_data.sql
       PORT: "5000"
     ports:
       - "5000:5000"
-    volumes:
-      - ./database:/app/database:ro

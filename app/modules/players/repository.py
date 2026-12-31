@@ -339,6 +339,10 @@ class Repository(SeasonRepositoryMixin):
         finally:
             cursor.close()
 
+    def acquire_setup_lock(self, lock_id: int = 44) -> None:
+        with self.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(%s)", (lock_id,))
+
     def count_active_admins(self) -> int:
         cursor = self.dict_cursor()
         try:

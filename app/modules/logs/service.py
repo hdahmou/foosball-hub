@@ -70,6 +70,7 @@ ALLOWED_EVENT_NAMES = {
     "ui.error",
     "audit.login_success",
     "audit.login_failure",
+    "audit.initial_setup_complete",
     "audit.private_dashboard_access",
     "audit.ranking_access",
     "audit.duos_access",

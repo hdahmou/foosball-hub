@@ -2186,7 +2186,15 @@ body:has(#recordPage:not(.hidden)) :is(.sf, #headerRecordBtn) { display: none; }
 .note svg { flex: none; width: 1.125rem; height: 1.125rem; fill: var(--color-warn); stroke: var(--color-ground); stroke-width: 3.5; stroke-linecap: round; }
 .note circle { stroke: none; }
 
+/* First-run setup */
+.setup-page { display: grid; place-items: center; padding: 2rem var(--gutter); }
+.setup-card { display: grid; gap: 0.625rem; width: 24rem; max-width: 100%; padding: 1.75rem 1.5rem 1.5rem; border: 1px solid var(--color-rule-strong); border-radius: var(--radius-lg); background: var(--color-card); text-align: center; }
+.setup-card h1 { font: 600 var(--text-xl)/1.875rem var(--font-display); text-wrap: balance; }
+.setup-card .btn { min-height: 3rem; font-size: 1.0625rem; }
+
 @media (max-width: 760px) {
+  .setup-page { align-items: start; padding: 1.25rem var(--gutter) 2rem; }
+  .setup-card { width: 100%; padding: 1.5rem 1rem 1.25rem; }
   .modal-backdrop { place-items: end stretch; padding: 0; }
   .modal-panel { width: 100%; padding: 1.75rem 1rem calc(1.25rem + env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
   /* With a keyboard on the screen the form has to stay at the top. */

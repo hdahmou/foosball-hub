@@ -74,6 +74,57 @@
       </header>
 
       <main id="mainContent" tabindex="-1">
+        <!-- INITIAL SETUP PAGE (shown only when no active admin exists yet) -->
+        <section id="setupPage" class="page-view setup-page hidden">
+          <div class="setup-card">
+            <h1>Set up Foosball Hub</h1>
+            <p class="modal-text">Create the first admin account to get started.</p>
+            <form id="setupForm" class="modal-form">
+              <label class="fld">
+                <span class="fld-l"><b>Admin token</b><small>From .env</small></span>
+                <span class="fld-b">
+                  <input id="setupAdminToken" name="admin_token" type="password" autocomplete="off" required />
+                  <button class="fld-eye" type="button" data-toggle-pw="setupAdminToken" aria-label="Show password" aria-pressed="false">
+                    <svg class="off" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" /></svg>
+                    <svg class="on" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7ZM4 4l16 16" /><circle cx="12" cy="12" r="3" /></svg>
+                  </button>
+                </span>
+              </label>
+              <label class="fld">
+                <span class="fld-l"><b>Admin name</b></span>
+                <span class="fld-b"><input id="setupUsername" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="255" required /></span>
+              </label>
+              <label class="fld">
+                <span class="fld-l"><b>Password</b><small>At least 6 characters</small></span>
+                <span class="fld-b">
+                  <input id="setupPassword" name="password" type="password" autocomplete="new-password" minlength="6" required />
+                  <button class="fld-eye" type="button" data-toggle-pw="setupPassword" aria-label="Show password" aria-pressed="false">
+                    <svg class="off" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" /></svg>
+                    <svg class="on" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7ZM4 4l16 16" /><circle cx="12" cy="12" r="3" /></svg>
+                  </button>
+                </span>
+              </label>
+              <label class="fld">
+                <span class="fld-l"><b>Confirm password</b></span>
+                <span class="fld-b">
+                  <input id="setupPasswordConfirm" name="password_confirm" type="password" autocomplete="new-password" minlength="6" required />
+                  <button class="fld-eye" type="button" data-toggle-pw="setupPasswordConfirm" aria-label="Show password" aria-pressed="false">
+                    <svg class="off" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" /></svg>
+                    <svg class="on" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7ZM4 4l16 16" /><circle cx="12" cy="12" r="3" /></svg>
+                  </button>
+                </span>
+              </label>
+              <p id="setupError" class="note hidden" role="alert">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" /><path d="M12 5.5v8M12 18v.01" /></svg>
+                <span></span>
+              </p>
+              <div class="modal-actions">
+                <button id="setupSubmitBtn" class="btn" type="submit"><span>Create admin account</span></button>
+              </div>
+            </form>
+          </div>
+        </section>
+
         <!-- HOME PAGE -->
         <section id="homePage" class="page-view"></section>
 

@@ -14,6 +14,12 @@ class WebLoginRequest(BaseModel):
     password: str = Field(min_length=1)
 
 
+class WebSetupRequest(BaseModel):
+    admin_token: str = Field(min_length=1)
+    username: str = Field(min_length=1, max_length=255)
+    password: str = Field(min_length=6)
+
+
 class WebCompetitiveRequest(BaseModel):
     is_competitive: bool
 

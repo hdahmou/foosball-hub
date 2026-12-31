@@ -112,6 +112,7 @@ def load_home_payload(
         PlayerService(conn=conn) as player_service,
         GameService(conn=conn, action_catalog=action_catalog) as game_service,
     ):
+        needs_setup = user is None and not player_service.has_active_admin()
         me = session_payload(conn=conn, user=user)
         serialized_seasons = [serialize_season(season) for season in season_service.list_seasons()]
 
@@ -156,6 +157,7 @@ def load_home_payload(
 
         return {
             "me": me,
+            "needs_setup": needs_setup,
             "seasons": serialized_seasons,
             "public_stats": public_stats,
             "home": home_private,

@@ -36,7 +36,7 @@ export async function loadHome({ force = false, onSession = null } = {}) {
   }
   const data = await request(`/web/home?tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC")}`);
   state.contactEmail = data.contact_email || "";
-  if (onSession && data.me) onSession(data.me);
+  if (onSession && data.me) onSession(data.me, { needsSetup: data.needs_setup });
   state.homePayload = data;
   state.seasons = data.seasons || [];
   renderHome();

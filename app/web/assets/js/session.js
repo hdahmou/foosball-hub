@@ -23,21 +23,33 @@ export function closeAccountMenu() {
   btn?.setAttribute("aria-expanded", "false");
 }
 
+function remaskPasswords(ids) {
+  ids.forEach((id) => {
+    const input = document.getElementById(id);
+    if (input) input.type = "password";
+    const eyeBtn = $(`[data-toggle-pw="${id}"]`);
+    if (eyeBtn) {
+      eyeBtn.setAttribute("aria-label", "Show password");
+      eyeBtn.setAttribute("aria-pressed", "false");
+    }
+  });
+}
+
 export function resetLoginModal() {
   $("#loginForm")?.reset();
-  const pwInput = $("#loginPassword");
-  if (pwInput) pwInput.type = "password";
-  const eyeBtn = $('[data-toggle-pw="loginPassword"]');
-  if (eyeBtn) {
-    eyeBtn.setAttribute("aria-label", "Show password");
-    eyeBtn.setAttribute("aria-pressed", "false");
-  }
+  remaskPasswords(["loginPassword"]);
   $("#loginError")?.classList.add("hidden");
+}
+
+export function resetSetupForm() {
+  $("#setupForm")?.reset();
+  remaskPasswords(["setupAdminToken", "setupPassword", "setupPasswordConfirm"]);
+  $("#setupError")?.classList.add("hidden");
 }
 
 let sessionInitialized = false;
 
-export function applySession(mePayload) {
+export function applySession(mePayload, { needsSetup } = {}) {
   if (!mePayload) return;
   const prevUserId = state.authenticated && state.me ? Number(state.me.id) : null;
   const nextAuth = Boolean(mePayload.authenticated && mePayload.user);
@@ -49,13 +61,18 @@ export function applySession(mePayload) {
 
   if (mePayload.league_min_elo) setLeaguesFromMap(mePayload.league_min_elo);
   state.authenticated = nextAuth;
+  if (nextAuth) {
+    state.needsSetup = false;
+  } else if (needsSetup !== undefined) {
+    state.needsSetup = Boolean(needsSetup);
+  }
   state.me = nextAuth ? mePayload.user : null;
   state.competitive = new Map(Object.entries(mePayload.competitive || {}));
 
   $("#signedInNav")?.classList.toggle("hidden", !state.authenticated);
   $("#headerRecordBtn")?.classList.toggle("hidden", !state.authenticated);
   $("#accountMenuWrap")?.classList.toggle("hidden", !state.authenticated);
-  $("#signedOutActions")?.classList.toggle("hidden", state.authenticated);
+  $("#signedOutActions")?.classList.toggle("hidden", state.authenticated || state.needsSetup);
   $("#menuAdminLink")?.classList.toggle("hidden", !state.me?.is_admin);
 
   if (state.authenticated && state.me) {
@@ -112,6 +129,60 @@ export async function handleLoginSubmit(event, { onAfterAuth }) {
     if (submitBtn) {
       submitBtn.disabled = false;
       submitBtn.innerHTML = "<span>Sign in</span>";
+    }
+  }
+}
+
+export async function handleSetupSubmit(event, { onAfterSetup }) {
+  event.preventDefault();
+  const adminToken = $("#setupAdminToken")?.value.trim() || "";
+  const username = $("#setupUsername")?.value.trim() || "";
+  const password = $("#setupPassword")?.value || "";
+  const confirm = $("#setupPasswordConfirm")?.value || "";
+  const errEl = $("#setupError");
+  const submitBtn = $("#setupSubmitBtn");
+  errEl?.classList.add("hidden");
+
+  const showError = (msg) => {
+    if (errEl) {
+      $("span", errEl).textContent = msg;
+      errEl.classList.remove("hidden");
+    }
+  };
+
+  if (!username) {
+    showError("Admin name cannot be empty");
+    return;
+  }
+  if (password.length < 6) {
+    showError("Password must be at least 6 characters");
+    return;
+  }
+  if (password !== confirm) {
+    showError("Passwords do not match");
+    return;
+  }
+
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.innerHTML = "<span>Creating account…</span>";
+  }
+
+  try {
+    const payload = await request("/web/setup", {
+      method: "POST",
+      body: JSON.stringify({ admin_token: adminToken, username, password }),
+    });
+    applySession(payload);
+    invalidateData();
+    resetSetupForm();
+    if (onAfterSetup) await onAfterSetup();
+  } catch (err) {
+    showError(err.message || "Could not complete setup");
+  } finally {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.innerHTML = "<span>Create admin account</span>";
     }
   }
 }

@@ -15,7 +15,6 @@ from app.core.config import get_settings
 logger = logging.getLogger("bootstrap_database")
 
 DEFAULT_SCHEMA_SQL = "/app/database/sql_db_creation.sql"
-DEFAULT_BOOTSTRAP_DATA_SQL = "/app/database/bootstrap_data.sql"
 MIGRATION_LOCK_ID = 43
 CONNECT_RETRIES = int(os.getenv("DB_BOOTSTRAP_RETRIES", "60"))
 CONNECT_DELAY_SECONDS = float(os.getenv("DB_BOOTSTRAP_RETRY_SECONDS", "2"))
@@ -51,19 +50,16 @@ def _read_executable_sql(path: Path) -> str:
         )
 
 
-def _restore_bootstrap_data(conn: PsycopgConnection) -> None:
+def _ensure_schema(conn: PsycopgConnection) -> None:
     if _table_exists(conn, "player"):
         logger.info("Database already contains application tables")
         return
 
     schema_path = Path(os.getenv("SCHEMA_SQL", DEFAULT_SCHEMA_SQL))
-    data_path = Path(os.getenv("BOOTSTRAP_DATA_SQL", DEFAULT_BOOTSTRAP_DATA_SQL))
     logger.info("Creating database schema from %s", schema_path)
-    logger.info("Loading bootstrap data from %s", data_path)
 
     with conn.cursor() as cursor:
         cursor.execute(_read_executable_sql(schema_path))
-        cursor.execute(_read_executable_sql(data_path))
     conn.commit()
 
 
@@ -117,22 +113,24 @@ def _apply_migrations(conn: PsycopgConnection, migrations_dir: Path | None = Non
     return applied_now
 
 
-def _assert_active_admin_exists(conn: PsycopgConnection) -> None:
+def _log_admin_state(conn: PsycopgConnection) -> bool:
     with conn.cursor() as cursor:
         cursor.execute("SELECT COUNT(*) FROM public.player WHERE is_active AND is_admin")
-        if int(cursor.fetchone()[0]) > 0:
-            logger.info("Admin account already exists")
-            return
+        has_admin = int(cursor.fetchone()[0]) > 0
 
-    raise RuntimeError("Bootstrap data must contain at least one active admin")
+    if has_admin:
+        logger.info("Admin account already exists")
+    else:
+        logger.info("No active admin found; first-run web setup is enabled")
+    return has_admin
 
 
 def main() -> int:
     conn = _connect_with_retries()
     try:
-        _restore_bootstrap_data(conn)
+        _ensure_schema(conn)
         _apply_migrations(conn)
-        _assert_active_admin_exists(conn)
+        _log_admin_state(conn)
         return 0
     except Exception:
         conn.rollback()
