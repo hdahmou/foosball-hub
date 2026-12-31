@@ -37,6 +37,14 @@ runtime/postgres/
 
 If the DB container is deleted and recreated, the new container reuses that same directory. Data is lost only if `runtime/postgres/` is deleted or the volume path is changed.
 
+## Develop
+
+Same stack and database, with live reload:
+
+```shell
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build -d
+```
+
 ## First-Run Setup (Fresh Database)
 
 When `runtime/postgres/` is empty, the app initializes the database schema and lookup rows (`game_type`, `action_type`) from `database/sql_db_creation.sql` and applies any pending SQL files in `database/migrations/`.

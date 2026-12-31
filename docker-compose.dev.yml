@@ -1,0 +1,36 @@
+services:
+  app:
+    # The API only: the pages come from "web" below, which takes over port 5000.
+    ports: !reset []
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        /app/.venv/bin/python -m scripts.bootstrap_database &&
+        exec /app/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 5000 --reload --reload-dir app
+    volumes:
+      - ./app:/app/app:ro
+      - ./scripts:/app/scripts:ro
+      - ./database:/app/database:ro
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: web-build
+    depends_on:
+      - app
+    init: true
+    environment:
+      VITE_API_PROXY_TARGET: http://app:5000
+    # --watch=always: plain --watch stops when there is no terminal.
+    command:
+      - sh
+      - -c
+      - >-
+        npx tailwindcss -i ./app/web/assets/styles.input.css -o ./app/web/assets/styles.css --minify --watch=always &
+        exec npx vite --host 0.0.0.0
+    volumes:
+      - ./app/web:/app/app/web
+      - ./vite.config.mjs:/app/vite.config.mjs:ro
+    ports:
+      - "5000:5173"
