@@ -10,7 +10,12 @@ from psycopg2.pool import ThreadedConnectionPool
 from app.core.redaction import display_username as _display_username
 from app.db.service import BaseService
 from app.modules.games.elo import DEFAULT_ELO, get_starting_elos, resolve_elos
-from app.modules.games.role_metrics import build_single_player_role_usage, combine_role_usages
+from app.modules.games.role_metrics import (
+    MIN_ROLE_GAMES,
+    build_role_performance,
+    build_single_player_role_usage,
+    combine_role_usages,
+)
 from app.modules.players.auth import (
     BCRYPT_MAX_PASSWORD_BYTES,
     generate_reset_password,
@@ -386,13 +391,6 @@ class Service(BaseService[Repository]):
                     swap_actions=swap_rows_by_game_id.get(game_id, []),
                     duration_seconds=row.get("duration_seconds"),
                 )
-                dominant_role = (
-                    "attack"
-                    if role_usage["attack_share"] > 0.5
-                    else "defense"
-                    if role_usage["attack_share"] < 0.5
-                    else initial_position
-                )
                 games_by_id[game_id] = {
                     "game_id": game_id,
                     "date": row.get("start_time"),
@@ -400,7 +398,6 @@ class Service(BaseService[Repository]):
                     "duration_seconds": row.get("duration_seconds"),
                     "side": row.get("side"),
                     "initial_position": initial_position,
-                    "dominant_role": dominant_role,
                     "elo_score": float(row["elo_score"]),
                     "role_usage": role_usage,
                     "player_score": row["player_score"],
@@ -425,10 +422,6 @@ class Service(BaseService[Repository]):
         role_usage_values: list[dict[str, Any]] = []
         partner_stats: dict[int, dict[str, Any]] = {}
         opponent_stats: dict[int, dict[str, Any]] = {}
-        role_stats = {
-            "attack": {"games": 0, "wins": 0, "losses": 0},
-            "defense": {"games": 0, "wins": 0, "losses": 0},
-        }
         daily_counts: dict[str, int] = {}
         serialized_games: list[dict[str, Any]] = []
         current_win_streak = 0
@@ -475,12 +468,6 @@ class Service(BaseService[Repository]):
             current_win_streak = current_win_streak + 1 if is_win else 0
             longest_win_streak = max(longest_win_streak, current_win_streak)
 
-            dominant_role = game["dominant_role"]
-            if dominant_role in role_stats:
-                role_stats[dominant_role]["games"] += 1
-                role_stats[dominant_role]["wins"] += int(is_win)
-                role_stats[dominant_role]["losses"] += int(not is_win)
-
             cls._update_relation_stats(partner_stats, game["teammate"], is_win)
             for opponent in game["opponents"].values():
                 cls._update_relation_stats(opponent_stats, opponent, is_win)
@@ -493,7 +480,6 @@ class Service(BaseService[Repository]):
                     "duration_seconds": game["duration_seconds"],
                     "side": game["side"],
                     "initial_position": game["initial_position"],
-                    "dominant_role": dominant_role,
                     "role_usage": game["role_usage"],
                     "player_score": game["player_score"],
                     "opponent_score": game["opponent_score"],
@@ -529,27 +515,6 @@ class Service(BaseService[Repository]):
 
         role_usage = combine_role_usages(role_usage_values)
 
-        def serialize_role_stat(role: str) -> dict[str, Any]:
-            row = role_stats[role]
-            return {
-                "role": role,
-                "games": row["games"],
-                "wins": row["wins"],
-                "losses": row["losses"],
-                "win_rate": row["wins"] / row["games"] if row["games"] else None,
-            }
-
-        role_summary = [serialize_role_stat("attack"), serialize_role_stat("defense")]
-        best_role = max(
-            role_summary,
-            key=lambda item: (
-                item["win_rate"] if item["win_rate"] is not None else -1,
-                item["games"],
-            ),
-        )
-        if best_role["games"] == 0:
-            best_role = {"role": None, "games": 0, "wins": 0, "losses": 0, "win_rate": None}
-
         serialized_games.sort(key=lambda game: (game["date"], game["game_id"]), reverse=True)
         daily_activity = [
             {"date": day, "games": count}
@@ -579,8 +544,8 @@ class Service(BaseService[Repository]):
                 "role_usage": role_usage,
                 "current_elo": ranking["elo"],
                 "role_performance": {
-                    "by_role": role_summary,
-                    "best_role": best_role,
+                    "by_role": build_role_performance(serialized_games),
+                    "min_games_required": MIN_ROLE_GAMES,
                 },
                 "longest_win_streak": longest_win_streak,
             },

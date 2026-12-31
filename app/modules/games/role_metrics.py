@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
+MIN_ROLE_GAMES = 5  # as many as it takes to have a best partner
+
 
 def _safe_float(value: Any, fallback: float = 0.0) -> float:
     try:
@@ -120,6 +122,28 @@ def build_single_player_role_usage(
         duration_seconds=duration_seconds,
     )
     return usage_by_player_game[0]
+
+
+def build_role_performance(games: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Win rate per role, where each game counts by the share of it spent in that role.
+
+    A win with 55% defense is 0.55 of a win in defense and 0.45 in attack, so every game still
+    counts once. Below MIN_ROLE_GAMES in a role it is too early to give a win rate.
+    """
+    result = []
+    for role in ("attack", "defense"):
+        shares = [(game["role_usage"][f"{role}_share"], game["result"] == "win") for game in games]
+        played = sum(share for share, _ in shares)
+        won = sum(share for share, is_win in shares if is_win)
+        count = round(played, 6)  # parts of games can add up to 4.9999999999
+        result.append(
+            {
+                "role": role,
+                "games": count,
+                "win_rate": won / played if count >= MIN_ROLE_GAMES else None,
+            }
+        )
+    return result
 
 
 def combine_role_usages(usages: list[dict[str, Any]]) -> dict[str, float] | None:

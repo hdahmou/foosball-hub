@@ -7,7 +7,7 @@ import { mountEloCurve } from "./elo-curve.js";
 import { gamesByDay } from "./game-row.js";
 import { pocketIcon } from "./icons.js";
 import { currentSeason, state } from "./state.js";
-import { pageError, pageLoading, toast } from "./ui.js";
+import { pageError, pageLoading, toast, typesetMath } from "./ui.js";
 import { formatRelativeDay, isMe, ordinal, playerTag, plural, roundedElo } from "./utils.js";
 import { daysPlayed, mountDaysPlayed, roleBar, winBar, winDial } from "./visuals.js";
 
@@ -122,16 +122,27 @@ function head(profile, { games, competitive }) {
   return `<header class="me-h"><div class="me-w"${mine}>${picture}<div class="me-n">${name}<p>${under}</p>${earned(profile.achievements)}</div><p class="me-b"><b>${big}</b>${small}</p></div>${roleBar(profile.metrics?.role_usage?.defense_share)}${daysPlayed(profile.daily_activity, shownSeason())}</header>`;
 }
 
-// The word shows where there is room next to the dial
-const roleName = (role, name) => `${pocketIcon(role, { label: name })}<span class="wm-t" aria-hidden="true">${name}</span>`;
+const WEIGHTED = String.raw`<div class="wm-d"><button type="button" class="wm-i">Weighted by share of game time</button><div class="wm-f"><div>
+  \[W_{\text{position}} = \frac{\sum_{g \,\in\, \text{won}} t_g / T_g}{\sum_{g \,\in\, \text{all}} t_g / T_g}\]
+  <ul><li>\(t_g\): time in the position in game \(g\)</li><li>\(T_g\): length of game \(g\)</li></ul>
+</div></div></div>`;
 
+// Why there is no percentage yet. Rounded down, so that it never says 5 of 5 before there are 5.
+function tooEarly(role, played, needed) {
+  const far = played < 0.1 ? "Under 0.1" : Math.floor(played * 10) / 10;
+  return `<div class="wm-y"><button type="button" class="wm-i">Too early</button><div class="wm-f"><div><b>${far} of ${needed} full games in ${role}</b><span>Half a game in ${role} counts as 0.5. The percentage shows from ${needed} on.</span></div></div></div>`;
+}
+
+// All games as a dial, and a bar per role. There a game counts by the time spent in the role, so it has no number of games.
 function gamesWon(profile, games) {
-  const roles = profile.metrics?.role_performance?.by_role || [];
-  const role = (key) => {
-    const found = roles.find((entry) => entry.role === key);
-    return { games: found?.games || 0, rate: found?.win_rate || 0 };
+  const { by_role: roles = [], min_games_required: needed } = profile.metrics?.role_performance || {};
+  const role = (key, name) => {
+    const { games: played = 0, win_rate: rate = null } = roles.find((entry) => entry.role === key) || {};
+    const share = Math.round(rate * 100);
+    const result = rate !== null ? `<b>${share}%</b>` : played ? tooEarly(key, played, needed) : `<span class="wm-y">Not played</span>`;
+    return `<div><div class="wm-h">${pocketIcon(key)}${name}${result}</div>${rate !== null ? winBar(share, 100 - share) : winBar(0, 0)}</div>`;
   };
-  return `<section class="me-g"><h2>Games won</h2><div class="wm">${winDial("Overall", { games, rate: profile.record.wins / games, big: true })}${winDial(roleName("defense", "Defense"), role("defense"))}${winDial(roleName("attack", "Attack"), role("attack"))}</div></section>`;
+  return `<section class="me-g"><h2>Games won</h2><div class="wm">${winDial("Overall", profile.record.wins / games, `of ${plural(games, "game")}`)}<div class="wm-r">${role("defense", "Defense")}${role("attack", "Attack")}${WEIGHTED}</div></div></section>`;
 }
 
 function personBox(person, className, size, content) {
@@ -232,6 +243,7 @@ function renderProfile(root = $("#statsContent")) {
   </div>`;
 
   mountDaysPlayed(root.querySelector(".me"));
+  typesetMath(root.querySelector(".wm-d"));
   if (competitive) mountEloCurve(root.querySelector("[data-elo-curve]"), eloGames(profile), profile.ranking.starting_elo ?? 1000);
 
   const button = root.querySelector("[data-more]");

@@ -40,3 +40,10 @@ export function pageError(root, error, retry) {
   root.innerHTML = `<section class="empty"><h2>This page could not load</h2><p>${escapeHtml(error?.message || "Check your internet connection")}</p><button type="button" class="btn" data-tone="secondary"><span>Try again</span></button></section>`;
   root.querySelector("button").addEventListener("click", retry);
 }
+
+// Turns the formulas in this part of the page into real ones
+export function typesetMath(root) {
+  const mathJax = window.MathJax;
+  if (!mathJax?.typesetPromise) return;
+  mathJax.typesetPromise(root ? [root] : undefined).catch(() => {});
+}

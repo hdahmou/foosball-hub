@@ -1,6 +1,7 @@
 import unittest
 from datetime import datetime, timedelta
 
+from app.modules.games.role_metrics import build_role_performance
 from app.modules.players.service import Service as PlayerService
 from app.web_ui.analytics import build_player_contributions
 
@@ -10,7 +11,7 @@ class RoleMetricResponseTests(unittest.TestCase):
         rows = []
         start = datetime(2026, 5, 1, 12, 0)
         for index in range(16):
-            attack_game = index < 4
+            attack_game = index < 5
             rows.append(
                 _profile_row(
                     game_id=index + 1,
@@ -38,14 +39,50 @@ class RoleMetricResponseTests(unittest.TestCase):
         self.assertNotIn("position_summary", profile["metrics"])
 
         performance = profile["metrics"]["role_performance"]
-        self.assertEqual(
-            performance["best_role"],
-            {"role": "attack", "games": 4, "wins": 4, "losses": 0, "win_rate": 1.0},
+        self.assertEqual(performance["min_games_required"], 5)
+        attack, defense = performance["by_role"]
+        self.assertEqual(attack, {"role": "attack", "games": 5.0, "win_rate": 1.0})
+        self.assertEqual((defense["role"], defense["games"]), ("defense", 11.0))
+        self.assertAlmostEqual(defense["win_rate"], 9 / 11)
+
+    def test_a_game_counts_for_each_role_by_the_time_spent_in_it(self):
+        attack, defense = build_role_performance(
+            [
+                _played("win", attack=45, defense=55),
+                _played("loss", attack=100, defense=0),
+                _played("win", attack=0, defense=300),
+            ]
+            * 4
         )
-        defense = next(row for row in performance["by_role"] if row["role"] == "defense")
-        self.assertEqual(defense["games"], 12)
-        self.assertEqual(defense["wins"], 10)
-        self.assertEqual(defense["losses"], 2)
+
+        self.assertEqual((attack["games"], defense["games"]), (5.8, 6.2))
+        self.assertAlmostEqual(attack["win_rate"], 0.45 / 1.45)
+        self.assertAlmostEqual(defense["win_rate"], 1.0)
+        # Every game counts once, so together the roles hold exactly the games won.
+        self.assertAlmostEqual(attack["win_rate"] * 5.8 + defense["win_rate"] * 6.2, 8)
+
+    def test_a_long_game_weighs_no_more_than_a_short_one(self):
+        attack, defense = build_role_performance(
+            [_played("win", attack=600, defense=600), _played("loss", attack=60, defense=60)] * 5
+        )
+
+        self.assertEqual((attack["games"], defense["games"]), (5.0, 5.0))
+        self.assertEqual((attack["win_rate"], defense["win_rate"]), (0.5, 0.5))
+
+    def test_less_than_five_games_in_a_role_give_no_win_rate(self):
+        attack, defense = build_role_performance([_played("win", attack=4996, defense=5004)] * 10)
+
+        self.assertEqual(attack, {"role": "attack", "games": 4.996, "win_rate": None})
+        self.assertEqual(defense, {"role": "defense", "games": 5.004, "win_rate": 1.0})
+
+    def test_parts_that_add_up_to_five_games_are_enough(self):
+        parts = [
+            _played("win", attack=10, defense=90),
+            _played("win", attack=20, defense=80),
+            _played("loss", attack=70, defense=30),
+        ]
+
+        self.assertAlmostEqual(build_role_performance(parts * 5)[0]["win_rate"], 0.3)
 
     def test_contributions_use_role_usage_and_ignore_stored_time_in_attack(self):
         games = [
@@ -74,6 +111,14 @@ class RoleMetricResponseTests(unittest.TestCase):
         self.assertAlmostEqual(alice["role_usage"]["attack_share"], 0.45)
         self.assertEqual(alice["role_usage"]["attack_seconds"], 90.0)
         self.assertEqual(alice["role_usage"]["defense_seconds"], 110.0)
+
+
+def _played(result, *, attack, defense):
+    total = attack + defense
+    return {
+        "result": result,
+        "role_usage": {"attack_share": attack / total, "defense_share": defense / total},
+    }
 
 
 def _profile_row(

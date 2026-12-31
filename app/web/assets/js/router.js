@@ -11,7 +11,7 @@ import { loadProfile } from "./stats-profile.js";
 import { loadRanking } from "./stats-ranking.js";
 import { loadSettings } from "./settings.js";
 import { beginPageView, track } from "./telemetry.js";
-import { toast } from "./ui.js";
+import { toast, typesetMath } from "./ui.js";
 import { isMe, monthYear, seasonLabel } from "./utils.js";
 
 export function routeFromLocation() {
@@ -45,12 +45,6 @@ function finalizeRoute(title) {
   if (shouldFocusMain && !$$(".modal-backdrop:not(.hidden)").length) {
     $("#mainContent")?.focus({ preventScroll: true });
   }
-}
-
-function typesetMath(root) {
-  const mathJax = window.MathJax;
-  if (!mathJax?.typesetPromise) return;
-  mathJax.typesetPromise(root ? [root] : undefined).catch(() => {});
 }
 
 function setCurrent(link, current) {

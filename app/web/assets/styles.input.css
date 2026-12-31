@@ -893,9 +893,10 @@ button.gr:hover, .gr[href]:hover { background: var(--color-card); }
 .aw-i { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border: 1px solid color-mix(in srgb, var(--color-accent) 45%, var(--color-rule)); border-radius: var(--radius-md); background: var(--color-me); color: var(--color-accent); cursor: default; }
 .aw li:hover .aw-i { border-color: var(--color-accent); }
 .aw-i svg { width: 1.0625rem; height: 1.0625rem; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-.aw-c { position: absolute; z-index: 5; left: 50%; top: 100%; width: max-content; translate: -50% 0; padding-top: 0.375rem; opacity: 0; pointer-events: none; transition: opacity .12s; }
-.aw li:is(:hover, :has(:focus-visible)) .aw-c { opacity: 1; pointer-events: auto; }
-.aw-c > div { display: grid; justify-items: center; padding: 0.5rem 0.75rem 0.625rem; border: 1px solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-raised); box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / .45); font-size: var(--text-sm); white-space: nowrap; }
+:is(.aw-c, .wm-f) { position: absolute; z-index: 5; top: 100%; padding-top: 0.375rem; opacity: 0; pointer-events: none; transition: opacity .12s; }
+:is(.aw li, .wm-d, .wm-y):is(:hover, :has(:focus-visible)) > :is(.aw-c, .wm-f) { opacity: 1; pointer-events: auto; }
+.aw-c { left: 50%; width: max-content; translate: -50% 0; }
+:is(.aw-c, .wm-f) > div { display: grid; justify-items: center; padding: 0.5rem 0.75rem 0.625rem; border: 1px solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-raised); box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / .45); font-size: var(--text-sm); white-space: nowrap; }
 .aw-c b { color: var(--color-text); font: 600 var(--text-base)/1.375rem var(--font-display); }
 .aw-c p { max-width: 10.5rem; margin-bottom: 0.25rem; text-align: center; text-wrap: balance; white-space: normal; }
 .aw-c span { color: var(--color-text-mute); }
@@ -910,7 +911,8 @@ button.gr:hover, .gr[href]:hover { background: var(--color-card); }
 .rl .pi:last-child { margin-right: -2px; }
 .rl b { font: 700 var(--text-lg)/1 var(--font-display); color: var(--color-text); }
 .rl .bar { height: 0.875rem; margin-block: 3px; }
-.rl-d { margin-top: 0.125rem; font-size: var(--text-sm); line-height: 1.125rem; color: var(--color-text-mute); text-align: right; }
+/* What the bars above it show */
+.rl-d, .wm-d { margin-top: 0.125rem; font-size: var(--text-sm); line-height: 1.125rem; color: var(--color-text-mute); text-align: right; }
 
 /* DaysPlayed: four shades, the lighter the more games */
 .gk-t { display: flex; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.3125rem; font-size: var(--text-md); line-height: 1.25rem; color: var(--color-text-soft); }
@@ -1000,24 +1002,39 @@ button.gr:hover, .gr[href]:hover { background: var(--color-card); }
 .zw-m { position: relative; height: 1.125rem; margin-top: 0.375rem; font-size: var(--text-sm); line-height: 1.125rem; color: var(--color-text-mute); }
 .zw-m span { position: absolute; }
 
-/* GamesWon: half circles, the mark at the top is half of the games. */
-.wm { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: space-evenly; min-height: 18.75rem; padding: 0.75rem 0.875rem; border: 1px solid var(--color-rule); border-radius: var(--radius-lg); background: var(--color-card); font-size: var(--text-sm); line-height: 1.125rem; }
-.wm-m { --d: 6.5rem; display: flex; flex-direction: column; align-items: center; white-space: nowrap; }
-.wm-a { --d: 12.25rem; grid-column: 1 / -1; }
-.wm-n { display: flex; align-items: center; height: 1.375rem; margin-bottom: 0.75rem; font-size: var(--text-base); font-weight: 600; line-height: 1.375rem; }
-.wm-n .pi { width: 1.5rem; }
-.wm-g { position: relative; display: flex; justify-content: center; align-items: flex-end; width: var(--d); max-width: 100%; aspect-ratio: 2; }
+/* GamesWon: a half circle for all games, the mark at the top is half of them, and a bar per position */
+.wm { --d: 12.25rem; display: flex; flex-direction: column; justify-content: space-between; gap: 0.75rem; min-height: 18.75rem; padding: 1.25rem 1.25rem 0.5rem; border: 1px solid var(--color-rule); border-radius: var(--radius-lg); background: var(--color-card); font-size: var(--text-sm); line-height: 1.125rem; }
+.wm-m { display: flex; flex-direction: column; align-items: center; white-space: nowrap; }
+.wm-n { margin-bottom: 0.75rem; font-size: var(--text-base); font-weight: 600; line-height: 1.375rem; }
+.wm-g { position: relative; display: flex; justify-content: center; align-items: flex-end; width: var(--d); aspect-ratio: 2; }
 .wm-g svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .wm-g path { fill: none; stroke-width: 20; }
 .wm-w { stroke: var(--color-win); }
 .wm-l { stroke: var(--color-loss); }
-.wm-e { stroke: var(--color-rule); }
 .wm-g .wm-x { stroke: var(--color-card); stroke-width: 2px; vector-effect: non-scaling-stroke; }
 .wm-g::after { content: ""; position: absolute; left: calc(50% - 1px); top: -0.625rem; width: 2px; height: 0.4375rem; background: var(--color-text); }
-.wm b { position: relative; font: 700 var(--text-xl)/1.5rem var(--font-display); }
-.wm-a b { font-size: var(--text-3xl); line-height: 2.125rem; }
+.wm-g b { position: relative; font: 700 var(--text-3xl)/2.125rem var(--font-display); }
 .wm-o { margin-top: 0.375rem; color: var(--color-text-soft); }
-.wm-t { display: none; }
+.wm-r { display: grid; gap: 1.125rem; }
+.wm-h { display: flex; align-items: center; gap: 0.375rem; margin-bottom: 0.5rem; font-size: var(--text-base); font-weight: 600; line-height: 1.375rem; white-space: nowrap; }
+.wm-r .pi { width: 1.25rem; }
+.wm-h > :last-child { margin-left: auto; }
+.wm-r b { font: 700 var(--text-lg)/1.375rem var(--font-display); }
+.wm-r .wm-d { justify-self: end; margin-top: -0.3125rem; }
+/* Point at the explanation and a card shows the formula, at "Too early" and it says what is missing */
+.wm-d, .wm-y { position: relative; }
+.wm-i { display: flex; align-items: center; gap: 0.375rem; color: inherit; font: inherit; text-align: right; cursor: help; }
+.wm-i::after { content: "i"; display: grid; place-items: center; width: 0.875rem; height: 0.875rem; border: 1px solid currentColor; border-radius: 50%; font: 700 0.625rem/1 var(--font-body); }
+:is(.wm-d, .wm-y):hover .wm-i { color: var(--color-text); }
+.wm-f { right: 0; }
+.wm-f > div { padding: 0.875rem 1.125rem; color: var(--color-text); }
+.wm-f mjx-container { margin: 0 !important; }
+.wm-f > div > mjx-container { font-size: 1.125rem !important; }
+.wm-y .wm-f > div { justify-items: start; width: max-content; max-width: 15rem; padding: 0.625rem 0.875rem 0.75rem; white-space: normal; }
+.wm-y .wm-f b { font: 600 var(--text-base)/1.375rem var(--font-display); }
+.wm-y .wm-f span { margin-top: 0.125rem; color: var(--color-text-soft); }
+.wm-f ul { margin-top: 0.75rem; color: var(--color-text-soft); text-align: left; }
+.wm-y { color: var(--color-text-soft); font-size: var(--text-sm); font-weight: 400; line-height: 1.125rem; }
 
 /* PersonCard */
 .pcs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.5rem; }
@@ -1065,29 +1082,23 @@ a.pc:hover { background: var(--color-raised); }
 }
 @media (min-width: 761px) and (max-width: 1100px) {
   .me .me-e, .me[data-view] :is(.me-g, .me-c) { grid-column: 1 / -1; }
-  .wm { grid-template-columns: repeat(3, minmax(0, max-content)); justify-content: space-evenly; align-items: end; min-height: 15rem; align-content: center; }
-  .wm-a { grid-column: auto; }
+  .wm { --d: 10rem; flex-direction: row; align-items: center; gap: 2.5rem; min-height: 0; padding: 1.25rem 1.5rem 0.75rem; }
+  .wm-r { flex: 1; }
   .pcs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-/* Without the Elo chart: the dials with their words next to them, the first one a bit bigger.
-   The padding on top is the mark above the first dial, so the space above and below them is the same. */
-@media (min-width: 761px) {
-  .me[data-view="non-competitive"] .wm { grid-template-columns: repeat(3, max-content); justify-content: space-evenly; align-content: center; align-items: end; gap: 1.375rem 1rem; min-height: 7.25rem; padding: 0.625rem 0.9375rem 0; }
-  .me[data-view="non-competitive"] .wm-m { --d: 6.5rem; display: grid; grid-template-columns: var(--dial, var(--d)) auto; grid-template-rows: 1fr 1fr; column-gap: 1rem; grid-column: auto; justify-items: start; height: max(3.5rem, var(--d) / 2); }
-  .me[data-view="non-competitive"] .wm-a { --d: 8.5rem; }
-  .me[data-view="non-competitive"] .wm-g { grid-area: 1 / 1 / 3; align-self: end; justify-self: center; }
-  .me[data-view="non-competitive"] .wm-n { grid-area: 1 / 2; align-self: end; gap: 0.375rem; height: 1.5rem; margin: 0; }
-  .me[data-view="non-competitive"] .wm-n .pi { width: 1.25rem; }
-  .me[data-view="non-competitive"] .wm-o { grid-area: 2 / 2; margin: 0; line-height: 1.25rem; }
-  .me[data-view="non-competitive"] .wm-t { display: inline; }
-  .me[data-view="non-competitive"] .wm-a b { font-size: var(--text-2xl); line-height: 1.875rem; }
-}
+/* Without the Elo chart */
 @media (min-width: 1101px) {
   .me[data-view="non-competitive"] .me-m { grid-template-columns: repeat(8, minmax(0, 1fr)); }
   .me[data-view="non-competitive"] .me-g { grid-area: 1 / 7 / auto / -1; } /* under the days played */
   .me[data-view="non-competitive"] .me-c { grid-column: span 6; }
   .me[data-view="non-competitive"] .me-t { grid-column: span 3; }
-  .me[data-view="non-competitive"] .wm { --dial: 8.5rem; grid-template-columns: max-content; justify-content: center; min-height: 17rem; }
+  /* Lower, as high as the people next to it: the words stand beside the dial */
+  .me[data-view="non-competitive"] .wm { --d: 9rem; min-height: 17rem; }
+  .me[data-view="non-competitive"] .wm-m { display: grid; grid-template-columns: auto auto; grid-template-rows: 1fr 1fr; justify-content: center; justify-items: start; column-gap: 1rem; padding-top: 0.625rem; }
+  .me[data-view="non-competitive"] .wm-n { grid-area: 1 / 2; align-self: end; margin: 0; }
+  .me[data-view="non-competitive"] .wm-g { grid-area: 1 / 1 / 3; }
+  .me[data-view="non-competitive"] .wm-g b { font-size: var(--text-2xl); line-height: 1.875rem; }
+  .me[data-view="non-competitive"] .wm-o { grid-area: 2 / 2; margin-top: 0.125rem; }
   .me[data-view="non-competitive"] .pp { display: grid; grid-template-columns: repeat(2, minmax(0, 11rem)); justify-content: space-evenly; column-gap: 0.75rem; }
   .me[data-view="non-competitive"] .pp:not(:has(> :nth-child(2))) { grid-template-columns: minmax(0, 11rem); }
 }
@@ -1103,9 +1114,9 @@ a.pc:hover { background: var(--color-raised); }
 }
 @media (min-width: 1101px) and (max-width: 1230px) {
   .me-h { grid-template-columns: minmax(0, 1fr) var(--quarter); }
-  .me[data-view="non-competitive"] .wm { --dial: 7.5rem; }
+  .wm { padding-inline: 1rem; }
+  .me[data-view="non-competitive"] .wm { --d: 7rem; }
   .me[data-view="non-competitive"] .wm-m { column-gap: 0.75rem; }
-  .me[data-view="non-competitive"] .wm-a { --d: 7.5rem; }
 }
 
 @media (max-width: 760px) {
@@ -1140,9 +1151,10 @@ a.pc:hover { background: var(--color-raised); }
   .ec-r .gr { grid-template-columns: minmax(0, 6.25rem) 2.5rem minmax(0, 6.25rem) 2rem; padding-block: 0.3125rem; }
   .ec-r .gr-t { gap: 0; line-height: 1.0625rem; }
   .me-e .zw-p { background: var(--color-ground); }
-  .wm { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 0.75rem; min-height: 0; padding: 0; border: 0; background: none; }
-  .wm-m { --d: 6.5rem; grid-column: auto; }
-  .wm-a b { font-size: var(--text-xl); line-height: 1.5rem; }
+  .wm { --d: 7.5rem; flex-direction: row; align-items: center; gap: 1.5rem; min-height: 0; padding: 0; border: 0; background: none; }
+  .wm-r { flex: 1; }
+  .wm-g b { font-size: var(--text-xl); line-height: 1.5rem; }
+  .me-m > .me-g { padding-bottom: 1rem; }
 
   .pcs, .me[data-view="non-competitive"] .pcs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.625rem; }
   .pc { padding: 0.8125rem 0.625rem 1.125rem; }
@@ -1180,6 +1192,9 @@ a.pc:hover { background: var(--color-raised); }
   .me-b { max-width: 6.25rem; white-space: normal; text-wrap: balance; }
   .rl-n { font-size: var(--text-sm); }
   .rl-n > span { gap: 0.375rem; }
+  .rl-d, .wm-d { font-size: var(--text-xs); }
+  .wm { --d: 7rem; gap: 1.125rem; }
+  .wm-i { gap: 0.25rem; }
   .rl-n > span::before { margin-right: -0.375rem; }
   .rl .pi { width: 1.5rem; }
   .rl .pi:first-child { margin-left: -0.25rem; }

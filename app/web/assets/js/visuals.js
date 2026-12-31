@@ -191,22 +191,18 @@ export function splitBar(kind, first, second) {
 // WinBar: games won against games lost, with a mark at half
 export const winBar = (wins, losses) => (wins + losses ? splitBar("won", wins, losses) : `<span class="bar" data-kind="none"><i></i></span>`);
 
-// WinDial: won and lost as a half circle, the mark at the top is half of the games.
+// WinDial: won and lost as a half circle, the mark at the top is half
 const RING = 90; // the middle of the ring, in a drawing of 200 by 100
 
-export function winDial(title, { games, rate, big = false }) {
-  const known = games > 0;
-  const share = known ? Math.round(rate * 100) : 0;
-  const count = known ? `of ${games} ${games === 1 ? "game" : "games"}` : "no games";
+export function winDial(title, rate, under) {
+  const share = Math.round(rate * 100);
   const at = (percent, radius) => {
     const angle = (percent / 100) * Math.PI;
     return `${(100 - radius * Math.cos(angle)).toFixed(2)} ${(100 - radius * Math.sin(angle)).toFixed(2)}`;
   };
   const arc = (name, from, to) => (to > from ? `<path class="${name}" d="M${at(from, RING)}A${RING} ${RING} 0 0 1 ${at(to, RING)}"/>` : "");
-  const ring = known
-    ? arc("wm-w", 0, share) + arc("wm-l", share, 100) + (share > 0 && share < 100 ? `<path class="wm-x" d="M${at(share, RING - 12)}L${at(share, RING + 12)}"/>` : "")
-    : arc("wm-e", 0, 100);
-  return `<div class="wm-m${big ? " wm-a" : ""}"><span class="wm-n">${title}</span><span class="wm-g"><svg viewBox="0 0 200 100" aria-hidden="true">${ring}</svg><b>${known ? `${share}%` : "–"}</b></span><span class="wm-o">${count}</span></div>`;
+  const edge = share > 0 && share < 100 ? `<path class="wm-x" d="M${at(share, RING - 12)}L${at(share, RING + 12)}"/>` : "";
+  return `<div class="wm-m"><span class="wm-n">${title}</span><span class="wm-g"><svg viewBox="0 0 200 100" aria-hidden="true">${arc("wm-w", 0, share)}${arc("wm-l", share, 100)}${edge}</svg><b>${share}%</b></span><span class="wm-o">${under}</span></div>`;
 }
 
 // RoleBar: how the time was split between defense and attack
