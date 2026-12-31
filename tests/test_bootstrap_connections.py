@@ -67,14 +67,13 @@ class BootstrapConnectionTests(unittest.TestCase):
 
     def test_record_bootstrap_rolls_back_failed_rating_lookup_and_continues(self):
         self.elo.side_effect = psycopg2.Error("rating lookup failed")
-        self.games.return_value = [{"red_team": [self.user]}]
         with self.assertLogs("app.web_ui.presenters", level="ERROR"):
             payload = record_bootstrap(user=self.user, db_pool=self.pool)
 
         self.assert_one_checkout()
         self.pool.getconn.return_value.rollback.assert_called_once_with()
         self.assertNotIn("current_elo", payload["me"]["user"])
-        self.assertEqual(payload["players"][0]["games_played"], 1)
+        self.assertEqual([player["username"] for player in payload["players"]], ["Alice"])
 
     @patch("app.web_ui.presenters.utc_today", return_value=date(2026, 5, 1))
     def test_season_labels_include_both_boundary_days(self, _today):
@@ -86,17 +85,17 @@ class BootstrapConnectionTests(unittest.TestCase):
         payload = record_bootstrap(user=self.user, db_pool=self.pool)
         self.assertEqual([s["status"] for s in payload["seasons"]], ["scheduled", "current", "closed"])
 
-    def test_bootstrap_before_first_season_keeps_session_without_ratings_or_games(self):
+    def test_bootstrap_before_first_season_keeps_session_and_players_without_ratings(self):
         self.seasons.return_value = [{"id": 1, "start_date": date.max, "end_date": None}]
         self.elo.side_effect = NoSeasonError()
-        self.games.side_effect = NoSeasonError()
         with self.assertNoLogs("app.web_ui.presenters", level="ERROR"):
             payload = record_bootstrap(user=self.user, db_pool=self.pool)
 
         self.assertTrue(payload["me"]["authenticated"])
         self.assertNotIn("current_elo", payload["me"]["user"])
         self.assertEqual(payload["seasons"][0]["status"], "scheduled")
-        self.assertEqual(payload["players"][0]["games_played"], 0)
+        self.assertEqual([player["username"] for player in payload["players"]], ["Alice"])
+        self.games.assert_not_called()
 
     def test_dashboard_returns_connection_when_last_service_fails(self):
         self.games.side_effect = RuntimeError("game lookup failed")

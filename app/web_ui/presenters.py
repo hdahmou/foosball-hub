@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 import logging
-from collections import Counter
 from datetime import UTC, date, datetime
-from itertools import chain
 from typing import Any
 
 from psycopg2.extensions import connection
@@ -112,23 +110,6 @@ def serialize_admin_season(season: dict[str, Any]) -> dict[str, Any]:
         "games_count": as_int(season.get("games_count")),
         "players_count": as_int(season.get("players_count")),
     }
-
-
-def serialize_players_for_setup(
-    players: list[dict[str, Any]],
-    games: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    counts: Counter[int] = Counter()
-    for game in games:
-        for player in chain(game.get("red_team") or [], game.get("blue_team") or []):
-            identifier = player_id(player)
-            if identifier:
-                counts[identifier] += 1
-
-    rows = [serialize_player(player) for player in players]
-    for row in rows:
-        row["games_played"] = counts[row["id"]]
-    return sorted(rows, key=lambda row: (-row["games_played"], row["username"].lower(), row["id"]))
 
 
 def user_payload(user: dict[str, Any] | None, *, current_elo: float | None = None) -> dict[str, Any] | None:

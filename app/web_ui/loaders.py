@@ -26,6 +26,7 @@ from app.web_ui.presenters import (
     player_id,
     serialize_admin_player,
     serialize_admin_season,
+    serialize_player,
     serialize_season,
     session_payload,
 )
@@ -36,18 +37,6 @@ from app.web_ui.stats_views import (
     compute_season_elo_deltas,
     serialize_game_row,
 )
-
-
-def load_seasons_and_players(
-    conn: connection,
-    user: dict[str, Any] | None,
-) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    with SeasonService(conn=conn) as seasons, PlayerService(conn=conn) as players:
-        payload = {
-            "me": session_payload(conn=conn, user=user),
-            "seasons": [serialize_season(season) for season in seasons.list_seasons()],
-        }
-        return payload, players.get_players()
 
 
 def load_admin_bootstrap(
@@ -73,15 +62,18 @@ def load_admin_bootstrap(
 def load_bootstrap(
     db_pool: ThreadedConnectionPool,
     user: dict[str, Any] | None,
-) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
-    """The recording setup page always uses the current season."""
-    with db_connection(db_pool) as conn, GameService(conn=conn) as games:
-        payload, players = load_seasons_and_players(conn, user)
-        try:
-            summaries = games.get_all_games_summary()
-        except NoSeasonError:
-            summaries = []
-        return payload, players, summaries
+) -> dict[str, Any]:
+    """The recording setup page: who is signed in, the seasons and everybody who can play."""
+    with (
+        db_connection(db_pool) as conn,
+        SeasonService(conn=conn) as seasons,
+        PlayerService(conn=conn) as players,
+    ):
+        return {
+            "me": session_payload(conn=conn, user=user),
+            "seasons": [serialize_season(season) for season in seasons.list_seasons()],
+            "players": [serialize_player(player) for player in players.get_players()],
+        }
 
 
 def _competitive_ids_for_games(

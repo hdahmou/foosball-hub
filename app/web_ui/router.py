@@ -43,7 +43,6 @@ from app.web_ui.loaders import (
 )
 from app.web_ui.presenters import (
     account_payload,
-    serialize_players_for_setup,
     serialize_season,
     session_payload,
 )
@@ -292,12 +291,7 @@ def record_bootstrap(
                     "contact_email": contact_email,
                 }
 
-        payload, players, games = load_bootstrap(db_pool, user)
-        return {
-            **payload,
-            "players": serialize_players_for_setup(players, games),
-            "contact_email": contact_email,
-        }
+        return {**load_bootstrap(db_pool, user), "contact_email": contact_email}
     except (SeasonNotFoundError, NoSeasonError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     except psycopg2.Error as exc:

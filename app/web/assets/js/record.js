@@ -239,7 +239,7 @@ export async function loadRecord({ force = false, onSession = null } = {}) {
       if (data.contact_email !== undefined) state.contactEmail = data.contact_email || "";
       state.seasons = data.seasons || state.seasons;
       if (onSession && data.me) onSession(data.me);
-      state.recordPlayers = data.players || [];
+      state.recordPlayers = (data.players || []).sort((a, b) => a.username.localeCompare(b.username));
       syncContactLinks();
     } catch (err) {
       // A game that is going on needs nothing from the server until it is saved
@@ -401,12 +401,13 @@ function slideSeats(root, before) {
   });
 }
 
-const tools = ({ ready, off = false }) => {
+// casual: one of the chosen players has no Elo to make fair teams with
+const tools = ({ ready, casual = false, off = false }) => {
   const strict = state.recordSetup.game_type === 1;
   const types = [[0, "Free game"], [1, "Strict game"]]
     .map(([type, label]) => `<button type="button" data-type="${type}" aria-pressed="${state.recordSetup.game_type === type}">${label}</button>`)
     .join("");
-  return `<div class="rec-tools"${off ? " inert" : ""}><button class="rec-tool" type="button" data-do="fair"${ready || off ? "" : " disabled"}>${pocketIcon("fair")}<span>Fair teams</span></button><button class="rec-tool" type="button" data-do="shuffle"${ready || off ? "" : " disabled"}>${pocketIcon("shuffle")}<span>Shuffle</span></button><div class="so"><button class="rec-tool" type="button" data-do="type" aria-expanded="${gameTypeOpen}"><span>${strict ? "Strict game" : "Free game"}</span>${ICONS.chevron}</button>${gameTypeOpen ? `<div class="so-card" role="group" aria-label="Game type">${types}</div>` : ""}</div></div>`;
+  return `<div class="rec-tools"${off ? " inert" : ""}><button class="rec-tool" type="button" data-do="fair"${(ready && !casual) || off ? "" : " disabled"}${casual ? ` title="Only for four competitive players"` : ""}>${pocketIcon("fair")}<span>Fair teams</span></button><button class="rec-tool" type="button" data-do="shuffle"${ready || off ? "" : " disabled"}>${pocketIcon("shuffle")}<span>Shuffle</span></button><div class="so"><button class="rec-tool" type="button" data-do="type" aria-expanded="${gameTypeOpen}"><span>${strict ? "Strict game" : "Free game"}</span>${ICONS.chevron}</button>${gameTypeOpen ? `<div class="so-card" role="group" aria-label="Game type">${types}</div>` : ""}</div></div>`;
 };
 
 const screen = (table, side, kind) => `<div class="wrap rec" data-screen="${kind}"><div class="rec-t">${table}</div><div class="rec-s">${side}</div></div>`;
@@ -432,6 +433,7 @@ function setupScreen() {
   });
   const chosen = SEATS.map((key) => setup[key]).filter(Boolean);
   const ready = chosen.length === 4;
+  const casual = chosen.some((id) => !playerById(id).is_competitive);
   const bench = state.recordPlayers
     .filter((player) => !chosen.includes(playerId(player)))
     .map((player) => {
@@ -441,7 +443,7 @@ function setupScreen() {
   const long = state.recordPlayers.length > LONG_LIST;
   return screen(
     seatTable(seats, { auto: setup.autoSwap }),
-    `${tools({ ready })}<div class="rec-faces"${long ? ` data-long="yes"` : ""} role="group" aria-label="Players">${bench.join("")}</div><div class="rec-bar">${button("Start", `data-do="start"${ready ? "" : " disabled"}`)}</div>`,
+    `${tools({ ready, casual })}<div class="rec-faces"${long ? ` data-long="yes"` : ""} role="group" aria-label="Players">${bench.join("")}</div><div class="rec-bar">${button("Start", `data-do="start"${ready ? "" : " disabled"}`)}</div>`,
     "setup"
   );
 }
@@ -795,6 +797,8 @@ const DOES = {
   save: saveGame,
 };
 
+// Fair is who plays with whom, not on which side. New teams get their side by chance;
+// teams that were fair already trade sides, so that a tap always does something.
 async function fairTeams(element) {
   const setup = state.recordSetup;
   const ids = SEATS.map((key) => setup[key]).filter(Boolean);
@@ -802,8 +806,14 @@ async function fairTeams(element) {
   element.disabled = true;
   try {
     const split = await request("/web/balance", { method: "POST", body: JSON.stringify({ player_ids: ids }) });
-    ["blue", "red"].forEach((side) => {
-      const team = split[`${side}_team`];
+    const teams = [split.blue_team, split.red_team];
+    const isFirst = (seat) => teams[0].some((player) => playerId(player) === setup[seat]);
+    const sameTeams = isFirst("blue_attack") === isFirst("blue_defense");
+    if (sameTeams ? isFirst("blue_attack") : Math.random() < 0.5) teams.reverse();
+    // The switch belongs to the team, so it goes with them
+    if (sameTeams) [setup.autoSwap.blue, setup.autoSwap.red] = [setup.autoSwap.red, setup.autoSwap.blue];
+    ["blue", "red"].forEach((side, index) => {
+      const team = teams[index];
       const attack = team.find((player) => player.recommended_position === "attack") || team[0];
       setup[`${side}_attack`] = playerId(attack);
       setup[`${side}_defense`] = playerId(team.find((player) => player !== attack));
