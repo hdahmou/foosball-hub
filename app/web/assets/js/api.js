@@ -45,7 +45,3 @@ export async function request(path, options = {}) {
   }
   return payload;
 }
-
-export function statsSeasonQuery(selectedSeasonId) {
-  return selectedSeasonId ? `?season_id=${encodeURIComponent(selectedSeasonId)}` : "";
-}

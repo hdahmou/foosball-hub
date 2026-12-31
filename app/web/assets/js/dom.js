@@ -42,11 +42,6 @@ export function escapeHtml(value) {
     .replaceAll("'", "&#039;");
 }
 
-export function setText(selector, value) {
-  const element = typeof selector === "string" ? $(selector) : selector;
-  if (element) element.textContent = value;
-}
-
 export function openModal(modal) {
   if (!modal) return;
   const prev = document.activeElement instanceof HTMLElement ? document.activeElement : null;

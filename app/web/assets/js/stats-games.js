@@ -28,7 +28,6 @@ document.addEventListener("app:dismiss-popovers", closeMenu);
 
 function gamesUrl(offset) {
   const params = new URLSearchParams();
-  if (state.selectedStatsSeasonId) params.set("season_id", state.selectedStatsSeasonId);
   state.gamesFilterIds.forEach((id) => params.append("player_ids", String(id)));
   params.set("limit", String(PAGE_SIZE));
   params.set("offset", String(offset));

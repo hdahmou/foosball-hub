@@ -157,20 +157,6 @@ export function passwordGroups(pw) {
   return String(pw || "").match(/.{1,4}/g) || [];
 }
 
-// "Dec 2025"
-export function monthYear(value) {
-  const day = calendarDay(value);
-  return `${MONTHS[day.getMonth()]} ${day.getFullYear()}`;
-}
-
-export function seasonLabel(season) {
-  if (!season || season.status === "current") return "This season";
-  const start = calendarDay(season.start_date);
-  const end = calendarDay(season.end_date);
-  const sameYear = start.getFullYear() === end.getFullYear();
-  return `${dayMonth(start, { year: !sameYear })} – ${dayMonth(end, { year: true })}`;
-}
-
 export function leagueLabel(key) {
   const name = String(key || "wooden");
   return name[0].toUpperCase() + name.slice(1);

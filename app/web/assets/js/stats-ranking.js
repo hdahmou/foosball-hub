@@ -1,5 +1,5 @@
 // Ranking: the table, with the rank of every player over time next to it.
-import { request, statsSeasonQuery } from "./api.js";
+import { request } from "./api.js";
 import { face } from "./avatars.js";
 import { $, escapeHtml } from "./dom.js";
 import { ICONS } from "./icons.js";
@@ -13,7 +13,7 @@ const FOLD_FROM = 15; // with more players only the first one and the ones aroun
 const AROUND = 3;
 
 const unfolded = new Set();
-const chartView = { season: null, from: undefined };
+const chartView = { from: undefined };
 
 export async function loadRanking({ force = false } = {}) {
   const root = $("#statsContent");
@@ -21,7 +21,7 @@ export async function loadRanking({ force = false } = {}) {
   if (!state.rankingData || force) {
     pageLoading(root);
     try {
-      state.rankingData = await request(`/web/private/ranking${statsSeasonQuery(state.selectedStatsSeasonId)}`);
+      state.rankingData = await request("/web/private/ranking");
       unfolded.clear();
     } catch (err) {
       pageError(root, err, () => loadRanking({ force: true }));
@@ -138,7 +138,6 @@ function renderRanking(root = $("#statsContent")) {
     });
   });
 
-  if (chartView.season !== state.selectedStatsSeasonId) Object.assign(chartView, { season: state.selectedStatsSeasonId, from: undefined });
   const ranks = [...rowOfRank.keys()];
   mountRankChart(root.querySelector(".rb-c"), {
     days: state.rankingData.rank_over_time || [],

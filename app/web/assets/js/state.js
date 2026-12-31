@@ -5,7 +5,6 @@ export const STORAGE = {
 export const STRICT_TARGET = 10;
 
 export let ACTIONS = [];
-export let ACTION_LABELS = {};
 export let IMPACTS = {};
 
 export const state = {
@@ -22,7 +21,6 @@ export const state = {
     ["wooden", 1000],
   ],
   seasons: [],
-  selectedStatsSeasonId: "",
   playerCards: new Map(), // what the hover card of a player shows
   contactEmail: "",
 
@@ -111,7 +109,6 @@ export function resetUserScopedState() {
     window.clearInterval(state.recordTimerId);
     state.recordTimerId = null;
   }
-  state.selectedStatsSeasonId = "";
   state.homeGamesTab = "all";
   state.rankingSelectedPlayerId = null;
   state.duosMode = "together";
@@ -145,18 +142,6 @@ export function resetUserScopedState() {
   invalidateData();
 }
 
-export function invalidateStatsCaches() {
-  state.rankingData = null;
-  state.rankingSelectedPlayerId = null;
-  state.duosData = null;
-  state.duosSelectedPair = null;
-  state.duosRowIds = null;
-  state.gamesPageData = null;
-  state.gamesFilterIds = [];
-  state.gamesOffset = 0;
-  state.profileData = null;
-}
-
 export function setActionCatalog(actionTypes = []) {
   const normalized = actionTypes.map((at) => {
     const name = String(at?.name || "");
@@ -175,6 +160,5 @@ export function setActionCatalog(actionTypes = []) {
   state.actionTypes = normalized;
   state.actionTypeByName = Object.fromEntries(normalized.map((a) => [a.name, a]));
   ACTIONS = normalized.filter((a) => a.is_scoring);
-  ACTION_LABELS = Object.fromEntries(normalized.map((a) => [a.name, a.label]));
   IMPACTS = Object.fromEntries(normalized.map((a) => [a.name, { actor: a.actor, other: a.other }]));
 }

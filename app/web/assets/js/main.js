@@ -13,7 +13,6 @@ import {
   openLogin,
   resetLoginModal,
 } from "./session.js";
-import { invalidateStatsCaches, state } from "./state.js";
 import { initializeTelemetry } from "./telemetry.js";
 import { toast } from "./ui.js";
 
@@ -113,13 +112,6 @@ function bindGlobalEvents() {
   $("#menuSignOutBtn")?.addEventListener("click", () =>
     handleSignOut({ onAfterSignOut: () => navigate("/") })
   );
-
-  // Season selector in Stats subnav
-  $("#statsSeasonSelect")?.addEventListener("change", (event) => {
-    state.selectedStatsSeasonId = event.target.value || "";
-    invalidateStatsCaches();
-    renderRoute(state.route, { force: true });
-  });
 
   window.addEventListener("popstate", () => {
     renderRoute(routeFromLocation());

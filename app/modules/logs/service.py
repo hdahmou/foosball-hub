@@ -28,7 +28,6 @@ ALLOWED_EVENT_NAMES = {
     "home.contact_submit",
     "home.contact_mailto_opened",
     "stats.private_view",
-    "stats.season_change",
     "stats.profile_view",
     "stats.profile_loaded",
     "stats.game_detail_open",

@@ -102,7 +102,7 @@ class BootstrapConnectionTests(unittest.TestCase):
         self.games.side_effect = RuntimeError("game lookup failed")
         with patch.object(PlayerService, "get_players_elo", return_value=[]):
             with self.assertRaisesRegex(RuntimeError, "game lookup failed"):
-                private_dashboard(request=Mock(), user=self.user, season_id=None, db_pool=self.pool)
+                private_dashboard(request=Mock(), user=self.user, db_pool=self.pool)
 
         self.assert_one_checkout()
 

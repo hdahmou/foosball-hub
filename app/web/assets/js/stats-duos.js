@@ -1,6 +1,6 @@
 // Duos: who wins with (or against) whom, and the records of the season.
 // Non-competitive players see how often pairs played, not who won: the server sends them nothing else.
-import { request, statsSeasonQuery } from "./api.js";
+import { request } from "./api.js";
 import { face } from "./avatars.js";
 import { $, escapeHtml } from "./dom.js";
 import { gameRow } from "./game-row.js";
@@ -33,7 +33,7 @@ export async function loadDuos({ force = false } = {}) {
   if (!state.duosData || force) {
     pageLoading(root);
     try {
-      state.duosData = await request(`/web/private/duos${statsSeasonQuery(state.selectedStatsSeasonId)}`);
+      state.duosData = await request("/web/private/duos");
       state.duosRowIds = null;
       state.duosSelectedPair = null;
       openMenu = null;

@@ -135,7 +135,7 @@ export function track(eventName, properties = {}, options = {}) {
 }
 
 
-export async function flushTelemetry({ useBeacon = false } = {}) {
+async function flushTelemetry({ useBeacon = false } = {}) {
   if (flushTimer) {
     window.clearTimeout(flushTimer);
     flushTimer = null;

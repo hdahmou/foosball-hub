@@ -19,7 +19,6 @@ const CARDS_FROM = 10;
 
 function profileUrl(playerId, offset) {
   const params = new URLSearchParams();
-  if (state.selectedStatsSeasonId) params.set("season_id", state.selectedStatsSeasonId);
   params.set("limit", String(PAGE_SIZE));
   params.set("offset", String(offset));
   return `/web/private/players/${encodeURIComponent(playerId)}/profile?${params.toString()}`;
@@ -78,17 +77,6 @@ function eloGames({ player, ranking, partners, opponents }) {
   }));
 }
 
-function shownSeason() {
-  const id = Number(state.selectedStatsSeasonId);
-  return id ? state.seasons.find((season) => Number(season.id) === id) : currentSeason();
-}
-
-function seasonBefore() {
-  const visible = state.seasons.filter((season) => season.status !== "scheduled");
-  const index = visible.indexOf(shownSeason());
-  return visible[index + 1] || null;
-}
-
 /* ---------------------------------------------------------------- Parts */
 
 // The achievements this player has, as small signs. Point at one and a card says which, what for, when, and in which game.
@@ -119,7 +107,7 @@ function head(profile, { games, competitive }) {
   const [big, small] = competitive
     ? [`${elo} Elo`, peak > elo ? `Peaked at ${peak}` : "Highest so far"]
     : [plural(goals.total, "goal"), `Most in one game: ${goals.max_in_game}`];
-  return `<header class="me-h"><div class="me-w"${mine}>${picture}<div class="me-n">${name}<p>${under}</p>${earned(profile.achievements)}</div><p class="me-b"><b>${big}</b>${small}</p></div>${roleBar(profile.metrics?.role_usage?.defense_share)}${daysPlayed(profile.daily_activity, shownSeason())}</header>`;
+  return `<header class="me-h"><div class="me-w"${mine}>${picture}<div class="me-n">${name}<p>${under}</p>${earned(profile.achievements)}</div><p class="me-b"><b>${big}</b>${small}</p></div>${roleBar(profile.metrics?.role_usage?.defense_share)}${daysPlayed(profile.daily_activity, currentSeason())}</header>`;
 }
 
 const WEIGHTED = String.raw`<div class="wm-d"><button type="button" class="wm-i">Weighted by share of game time</button><div class="wm-f"><div>
@@ -190,13 +178,7 @@ function peopleTiles(title, people = [], { wins, three }) {
 }
 
 function noGames(player) {
-  const before = seasonBefore();
-  const button = shownSeason()?.status === "closed"
-    ? ""
-    : before
-      ? `<button type="button" class="btn" data-tone="secondary" data-switch-season="${before.id}"><span>See last season</span></button>`
-      : "";
-  return `<section class="none"><div class="none-p" aria-hidden="true">${face(player.username, { size: "2xl" })}<i data-team="blue"></i><i data-team="red"></i><i data-team="red"></i></div>${isMe(player.id) ? `<h2>Find three players</h2><p>Your results show up here after your first game</p>` : `<h2>No games yet</h2><p>The results show up here after the first game</p>`}${button}</section>`;
+  return `<section class="none"><div class="none-p" aria-hidden="true">${face(player.username, { size: "2xl" })}<i data-team="blue"></i><i data-team="red"></i><i data-team="red"></i></div>${isMe(player.id) ? `<h2>Find three players</h2><p>Your results show up here after your first game</p>` : `<h2>No games yet</h2><p>The results show up here after the first game</p>`}</section>`;
 }
 
 /* ---------------------------------------------------------------- Page */
@@ -216,11 +198,6 @@ function renderProfile(root = $("#statsContent")) {
 
   if (!games) {
     root.innerHTML = `<div class="wrap me">${head(profile, { games })}${noGames(player)}</div>`;
-    root.querySelector("[data-switch-season]")?.addEventListener("click", (event) => {
-      const select = $("#statsSeasonSelect");
-      select.value = event.currentTarget.dataset.switchSeason;
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-    });
     return;
   }
 

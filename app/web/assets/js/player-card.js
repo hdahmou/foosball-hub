@@ -1,7 +1,7 @@
 // PlayerCard: point at another player's name or face and a card shows who it is, when they last played
 // and their achievements. The whole card goes to their profile. It works for everything with data-card (see cardFor).
 import { achievementIcon } from "./achievement-icons.js";
-import { request, statsSeasonQuery } from "./api.js";
+import { request } from "./api.js";
 import { face } from "./avatars.js";
 import { $, escapeHtml } from "./dom.js";
 import { state } from "./state.js";
@@ -18,13 +18,12 @@ let timer = null;
 
 function load(id) {
   const cards = state.playerCards;
-  const key = `${state.selectedStatsSeasonId}:${id}`;
-  if (!cards.has(key)) {
-    const answer = request(`/web/private/players/${id}/card${statsSeasonQuery(state.selectedStatsSeasonId)}`);
-    answer.catch(() => cards.delete(key));
-    cards.set(key, answer);
+  if (!cards.has(id)) {
+    const answer = request(`/web/private/players/${id}/card`);
+    answer.catch(() => cards.delete(id));
+    cards.set(id, answer);
   }
-  return cards.get(key);
+  return cards.get(id);
 }
 
 function lastPlayed(date) {

@@ -1,5 +1,5 @@
 import { loadAdmin } from "./admin.js";
-import { $, $$, closeAllModals, escapeHtml } from "./dom.js";
+import { $, $$, closeAllModals } from "./dom.js";
 import { closeGameModal } from "./game-modal.js";
 import { loadHome, stopHomeReplay } from "./home.js";
 import { loadRecord, stopRecordTimer } from "./record.js";
@@ -12,7 +12,7 @@ import { loadRanking } from "./stats-ranking.js";
 import { loadSettings } from "./settings.js";
 import { beginPageView, track } from "./telemetry.js";
 import { toast, typesetMath } from "./ui.js";
-import { isMe, monthYear, seasonLabel } from "./utils.js";
+import { isMe } from "./utils.js";
 
 export function routeFromLocation() {
   const path = window.location.pathname.replace(/\/+$/, "");
@@ -57,28 +57,6 @@ function syncHeaderNav(route) {
     const target = link.getAttribute("data-route") || "/";
     setCurrent(link, target.startsWith("/stats") ? route.startsWith("/stats") : route === target);
   });
-}
-
-function populateSeasonSelect() {
-  const select = $("#statsSeasonSelect");
-  if (!select) return;
-  const visible = state.seasons.filter((s) => s.status !== "scheduled");
-  const current = visible.find((s) => s.status === "current");
-  const options = [];
-  if (current) options.push(`<option value="">This season</option>`);
-  visible
-    .filter((s) => s.status === "closed")
-    .forEach((s) => {
-      options.push(`<option value="${s.id}">${seasonLabel(s)}</option>`);
-    });
-  if (!options.length) options.push(`<option value="">No season</option>`);
-  select.innerHTML = options.join("");
-  select.value = state.selectedStatsSeasonId || "";
-  // Phones have no room for two dates: there a finished season is named by its last month.
-  const full = select.selectedOptions[0]?.textContent || "This season";
-  const closed = visible.find((s) => String(s.id) === select.value);
-  const short = closed ? escapeHtml(monthYear(closed.end_date)) : escapeHtml(full).replace(/^This /, "<i>This </i>");
-  $("#statsSeasonLabel").innerHTML = `<span>${escapeHtml(full)}</span><span>${short}</span>`;
 }
 
 function syncSubnavTabs(selector, attr, activeKey) {
@@ -162,7 +140,6 @@ export async function renderRoute(
     if (!state.homePayload) {
       await loadHome({ force: false, onSession: applySession }).catch(() => {});
     }
-    populateSeasonSelect();
 
     if (!state.authenticated) {
       const content = $("#statsContent");

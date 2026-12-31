@@ -312,18 +312,17 @@ def record_bootstrap(
 @router.get("/private/dashboard")
 def private_dashboard(
     request: Request,
-    season_id: int | None = Query(None),
     user: dict[str, Any] = Depends(require_competitive_user),
     db_pool: ThreadedConnectionPool = Depends(get_db_pool),
 ) -> dict[str, Any]:
     try:
-        dashboard = load_private_dashboard(db_pool, season_id)
+        dashboard = load_private_dashboard(db_pool, None)
         log_server_event(
             db_pool=db_pool,
             request=request,
             user=user,
             name="audit.private_dashboard_access",
-            properties={"season_id": season_id or "current"},
+            properties={"season_id": "current"},
         )
         return dashboard
     except (SeasonNotFoundError, NoSeasonError) as exc:
@@ -335,18 +334,17 @@ def private_dashboard(
 @router.get("/private/ranking")
 def private_ranking(
     request: Request,
-    season_id: int | None = Query(None),
     user: dict[str, Any] = Depends(require_competitive_user),
     db_pool: ThreadedConnectionPool = Depends(get_db_pool),
 ) -> dict[str, Any]:
     try:
-        payload = load_ranking_payload(db_pool, season_id)
+        payload = load_ranking_payload(db_pool, None)
         log_server_event(
             db_pool=db_pool,
             request=request,
             user=user,
             name="audit.ranking_access",
-            properties={"season_id": season_id or "current"},
+            properties={"season_id": "current"},
         )
         return payload
     except (SeasonNotFoundError, NoSeasonError) as exc:
@@ -358,7 +356,6 @@ def private_ranking(
 @router.get("/private/duos")
 def private_duos(
     request: Request,
-    season_id: int | None = Query(None),
     user: dict[str, Any] = Depends(require_web_user),
     db_pool: ThreadedConnectionPool = Depends(get_db_pool),
     action_catalog: ActionCatalog = Depends(get_action_catalog),
@@ -366,7 +363,7 @@ def private_duos(
     try:
         payload = load_duos_payload(
             db_pool,
-            season_id,
+            None,
             user=user,
             action_catalog=action_catalog,
         )
@@ -375,7 +372,7 @@ def private_duos(
             request=request,
             user=user,
             name="audit.duos_access",
-            properties={"season_id": season_id or "current"},
+            properties={"season_id": "current"},
         )
         return payload
     except (SeasonNotFoundError, NoSeasonError) as exc:
@@ -387,7 +384,6 @@ def private_duos(
 @router.get("/private/games")
 def private_games_list(
     request: Request,
-    season_id: int | None = Query(None),
     player_ids: list[int] | None = Query(None),
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0),
@@ -405,7 +401,7 @@ def private_games_list(
     try:
         payload = load_games_page_payload(
             db_pool,
-            season_id,
+            None,
             user=user,
             player_ids=unique_player_ids or None,
             limit=limit,
@@ -418,7 +414,7 @@ def private_games_list(
             user=user,
             name="audit.games_list_access",
             properties={
-                "season_id": season_id or "current",
+                "season_id": "current",
                 "filter_count": len(unique_player_ids),
                 "offset": offset,
             },
@@ -457,11 +453,10 @@ def private_game_detail(
 @router.get("/private/players/{player_id}/card", dependencies=[Depends(require_web_user)])
 def player_card(
     player_id: int,
-    season_id: int | None = Query(None),
     db_pool: ThreadedConnectionPool = Depends(get_db_pool),
 ) -> dict[str, Any]:
     try:
-        return load_player_card_payload(db_pool, player_id, season_id=season_id)
+        return load_player_card_payload(db_pool, player_id, season_id=None)
     except PlayerNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     except (SeasonNotFoundError, NoSeasonError) as exc:
@@ -474,7 +469,6 @@ def player_card(
 def player_profile(
     player_id: int,
     request: Request,
-    season_id: int | None = Query(None),
     limit: int | None = Query(None, ge=1, le=100),
     offset: int = Query(0, ge=0),
     user: dict[str, Any] = Depends(require_web_user),
@@ -486,7 +480,7 @@ def player_profile(
             db_pool,
             player_id,
             user=user,
-            season_id=season_id,
+            season_id=None,
             action_catalog=action_catalog,
             limit=limit,
             offset=offset,
@@ -499,7 +493,7 @@ def player_profile(
             properties={
                 "player_id": player_id,
                 "profile_player_id": player_id,
-                "season_id": season_id or "current",
+                "season_id": "current",
             },
         )
         return profile

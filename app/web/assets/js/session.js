@@ -41,7 +41,7 @@ export function resetLoginModal() {
   $("#loginError")?.classList.add("hidden");
 }
 
-export function resetSetupForm() {
+function resetSetupForm() {
   $("#setupForm")?.reset();
   remaskPasswords(["setupAdminToken", "setupPassword", "setupPasswordConfirm"]);
   $("#setupError")?.classList.add("hidden");
