@@ -9,4 +9,6 @@ app/web/dist
 backups
 node_modules
 runtime/postgres
+database/bootstrap_data.sql
+mockups
 *.zip
