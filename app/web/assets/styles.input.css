@@ -352,10 +352,11 @@
   .sbar .tab { font-size: var(--text-sm); }
 }
 
-/* Phones: only the links, from edge to edge. The name is in the header already. */
+/* Phones: only the links, with the same space between them as at the edges. The name is in the header already. */
 @media (max-width: 480px) {
+  .sf .wrap { padding-inline: 0; }
   .sf .wrap > span { display: none; }
-  .sf-l { flex: 1; justify-content: space-between; gap: 0.75rem; }
+  .sf-l { flex: 1; justify-content: space-evenly; gap: 0; white-space: nowrap; }
 }
 
 /* ==========================================================================
